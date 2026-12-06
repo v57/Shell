@@ -122,11 +122,11 @@ struct DirectoryBrowserView: View {
   }
 
   var body: some View {
-    VStack(spacing: 0) {
-      BreadcrumbBar(path: path, canNavigateUp: canNavigateUp, onNavigateUp: onNavigateUp, onNavigateTo: onNavigateTo)
-      Divider()
-      content
-    }
+    // The rows scroll on under the path bar, the window's ground fading behind it.
+    content
+      .kitEdgeBar(.top) {
+        BreadcrumbBar(path: path, canNavigateUp: canNavigateUp, onNavigateUp: onNavigateUp, onNavigateTo: onNavigateTo)
+      }
     #if !os(iOS)
       .frame(minWidth: 480)
     #endif
@@ -145,7 +145,7 @@ struct DirectoryBrowserView: View {
     } else if rows.isEmpty {
       EmptyState(systemImage: "folder", title: "Empty Folder", message: "This folder contains no files.")
     } else {
-      VStack(spacing: 0) {
+      fileTable.kitEdgeBar(.top) {
         // A failed copy, move, rename or delete over a listed folder: said above the rows, which stay (S-010).
         if let errorMessage {
           Banner("Couldn’t Finish", message: errorMessage, systemImage: "exclamationmark.triangle", hue: .red) {
@@ -153,7 +153,6 @@ struct DirectoryBrowserView: View {
           }
           .padding(KitMetrics.gutter)
         }
-        fileTable
       }
     }
   }
