@@ -108,10 +108,9 @@ public protocol TerminalTransport: AnyObject {
 /// Non-SSH transports never produce auth prompts or lose a network link —
 /// default no-ops so conformance only needs the four I/O callbacks.
 public extension TerminalTransport {
-  /// Default start size: the classic 80x24. SSH requests exactly this from
-  /// the server at channel open (`libssh2_channel_request_pty_ex`), so its
-  /// parser grid starts here too — the child's size and the parser's must
-  /// always agree (see `initialGridSize`).
+  /// Default start size: the classic 80x24. The child's size and the
+  /// parser's must always agree (see `initialGridSize`); SSH declares its own
+  /// (`SSHSession.startSize`, the size its pty is requested at).
   var initialGridSize: TerminalGridSize { TerminalGridSize(rows: 24, columns: 80) }
 
   var onHostKeyPrompt: ((TerminalHostKeyPrompt) -> Void)? {

@@ -36,8 +36,22 @@ public final class SSHSession: TerminalTransport {
   private var engine: Libssh2Connection?
   private var started = false
 
-  public init(config: SSHConfig, execCommand: String? = nil, forwardingOnly: Bool = false, unattended: Bool = false) {
+  /// The size the pty starts at: the parser grid starts here too (`initialGridSize`).
+  private let startSize: TerminalGridSize
+  /// The size the remote pty is asked for: the start size, then the latest `resize`, also one made before `start` or
+  /// while connecting (the engine requests the pty at it when the channel opens).
+  private(set) var ptySize: TerminalGridSize
+  public var initialGridSize: TerminalGridSize { startSize }
+
+  /// `startSize`: the terminal's size when the caller knows it (the last laid-out grid), else the classic 80x24.
+  public init(
+    config: SSHConfig, execCommand: String? = nil, forwardingOnly: Bool = false, unattended: Bool = false,
+    startSize: TerminalGridSize? = nil
+  ) {
     self.config = config
+    let size = startSize ?? TerminalGridSize(rows: 24, columns: 80)
+    self.startSize = size
+    self.ptySize = size
     self.execCommand = execCommand
     self.forwardingOnly = forwardingOnly
     self.unattended = unattended
@@ -55,7 +69,8 @@ public final class SSHSession: TerminalTransport {
       privateKey: key,
       execCommand: execCommand,
       forwardingOnly: forwardingOnly,
-      unattended: unattended
+      unattended: unattended,
+      ptySize: ptySize
     )
 
     engine.onOutput = { [weak self] data in
@@ -111,6 +126,8 @@ public final class SSHSession: TerminalTransport {
   }
 
   public func resize(columns: Int, rows: Int) {
+    guard columns > 0, rows > 0 else { return }
+    ptySize = TerminalGridSize(rows: rows, columns: columns)
     engine?.resize(columns: columns, rows: rows)
   }
 

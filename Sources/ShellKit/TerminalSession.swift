@@ -896,9 +896,9 @@ public final class TerminalSession: Identifiable {
     reconnectAttempt = 0
     lossMessage = nil
     connectionState = .connected
-    // The transport started its pty at a default size (SSH: 80×24), and a resize sent while it was still connecting
-    // (the keyboard coming up over the grid) found no channel to go to: bring the pty to the grid's real size before
-    // the shell draws its prompt, on the first connection too (S-008).
+    // Make sure the pty has the grid's size. SSH already requested its pty at the latest size it was given (a resize
+    // while connecting is kept for the pty request and costs no window-change), so this only matters for a transport
+    // whose child started at another size (S-008).
     transport.resize(columns: lastGridSize.columns, rows: lastGridSize.rows)
     if reconnected {
       // Leave whatever screen the dead shell was on (alt screen, colors)
@@ -993,6 +993,9 @@ public final class TerminalSession: Identifiable {
     let fresh = makeReconnectTransport()
     transport = fresh
     wire(fresh)
+    // The new pty starts at the grid's size, not the transport's default: the
+    // new shell's first prompt is drawn for it.
+    fresh.resize(columns: lastGridSize.columns, rows: lastGridSize.rows)
     fresh.start()
   }
 

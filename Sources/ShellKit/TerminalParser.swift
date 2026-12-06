@@ -1026,10 +1026,11 @@ struct TerminalGrid {
   }
   
   mutating func lineFeed() {
-    // xterm (xenl): a line feed preserves the column and keeps the pending
-    // wrap state, so the next printable character still wraps to the next
-    // line (matching xterm.js). Only CR and explicit cursor movement cancel
-    // the pending wrap.
+    // A line feed keeps the column but cancels a pending wrap, as xterm's
+    // index does (CursorDown resets it) and xterm.js's: after a last-column
+    // write and a bare LF, the next character lands in the last column of
+    // the row below instead of wrapping to the row after it.
+    wrapPending = false
     moveDownOrScroll()
   }
   

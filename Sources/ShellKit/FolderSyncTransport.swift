@@ -136,8 +136,11 @@ public final class FolderSyncTransport: TerminalTransport {
   }
 
   public func resize(columns: Int, rows: Int) {
+    gridSize = TerminalGridSize(rows: rows, columns: columns)
     scriptTransport?.resize(columns: columns, rows: rows)
   }
+  /// The terminal's latest size, for the script's pty when it starts after the sync.
+  @ObservationIgnored private var gridSize: TerminalGridSize?
 
   public func close() {
     task?.cancel()
@@ -327,6 +330,8 @@ public final class FolderSyncTransport: TerminalTransport {
     }
     transport.onTerminated = ended
     transport.onConnectionLost = ended
+    let size = gridSize ?? initialGridSize
+    transport.resize(columns: size.columns, rows: size.rows)
     transport.start()
   }
 

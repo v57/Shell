@@ -863,7 +863,7 @@ final class AppModel {
     // fresh SSHSession until the host answers; the terminal keeps its
     // scrollback. A shell the user ends (`exit`) just closes.
     let session = TerminalSession(
-      transport: SSHSession(config: config),
+      transport: SSHSession(config: config, startSize: TerminalSession.lastLaidOutGridSize),
       startupMessage: "Connecting to \(config.host)…",
       reconnect: { SSHSession(config: config, unattended: true) }
     )
@@ -1094,7 +1094,7 @@ final class AppModel {
       exec = "screen -x \(info.name)"
     }
     let session = TerminalSession(
-      transport: SSHSession(config: config, execCommand: exec),
+      transport: SSHSession(config: config, execCommand: exec, startSize: TerminalSession.lastLaidOutGridSize),
       startupMessage: "Attaching to \(config.displayName)…"
     )
     session.exitHandler = { [weak self, weak session] _ in
@@ -2294,7 +2294,7 @@ final class AppModel {
       }
       startupMessage = nil
     } else if let config = spec.config {
-      transport = SSHSession(config: config, execCommand: spec.action.commands)
+      transport = SSHSession(config: config, execCommand: spec.action.commands, startSize: TerminalSession.lastLaidOutGridSize)
       startupMessage = "Connecting to \(config.host)…"
     } else {
       #if os(macOS) || os(Windows) || os(Linux)

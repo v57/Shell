@@ -511,7 +511,7 @@ public struct TerminalCursor: Equatable {
   public static let zero = TerminalCursor(row: 0, column: 0)
 }
 
-public struct TerminalGridSize: Equatable {
+nonisolated public struct TerminalGridSize: Equatable, Sendable {
   public var rows: Int
   public var columns: Int
   

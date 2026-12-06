@@ -136,6 +136,28 @@ struct TerminalPromptMarkerTests {
 
     #expect(gridWidthWhenChildResized == 200)   // grid widened first
   }
+
+  /// SSH: the pty used to be requested at 80x24 whatever the grid was, and the window-change that followed raced the
+  /// shell's first prompt, so an iPhone's 48-column grid got zsh's PROMPT_SP for 80 columns and a stray "%" row. The
+  /// pty now starts at the size the parser grid starts at.
+  @Test @MainActor func sshDeclaresItsStartSizeAsTheGridsAndThePtys() {
+    let size = TerminalGridSize(rows: 30, columns: 48)
+    let ssh = SSHSession(config: SSHConfig(host: "example.invalid", user: "v57"), startSize: size)
+    #expect(ssh.initialGridSize == size)
+    #expect(ssh.ptySize == size)
+    #expect(SSHSession(config: SSHConfig(host: "example.invalid", user: "v57")).ptySize
+      == TerminalGridSize(rows: 24, columns: 80))
+  }
+
+  /// A resize that comes before the channel opens (the view laying out while the login runs, the keyboard coming
+  /// up) is the size the pty is requested at, not a window-change sent after the shell has started.
+  @Test @MainActor func sshKeepsAResizeMadeBeforeItsChannelForThePtyRequest() {
+    let ssh = SSHSession(config: SSHConfig(host: "example.invalid", user: "v57"))
+    ssh.resize(columns: 48, rows: 20)
+    #expect(ssh.ptySize == TerminalGridSize(rows: 20, columns: 48))
+    ssh.resize(columns: 0, rows: 20)   // a sliver from a layout pass is ignored
+    #expect(ssh.ptySize == TerminalGridSize(rows: 20, columns: 48))
+  }
 }
 
 /// Minimal transport: records when the CHILD is resized (via `onResize`) so a

@@ -205,6 +205,15 @@ nonisolated final class Libssh2Connection: @unchecked Sendable {
   private let writeLock = NSLock()
   private var pendingWrite = Data()
 
+  /// The size the remote pty should have: the start size, then the latest `resize`. Set on the caller's thread (under
+  /// `ptySizeLock`) even before the channel exists, so the pty request asks for the terminal's real size instead of a
+  /// default the shell then draws its first prompt at: a window-change sent after the shell started races its first
+  /// prompt, and a prompt drawn for a wider pty than the grid strands zsh's PROMPT_SP "%" marker.
+  private let ptySizeLock = NSLock()
+  private var wantedPTYSize: TerminalGridSize
+  /// The size the server last heard (pty-req or window-change). Owned by `queue`.
+  private var sentPTYSize: TerminalGridSize?
+
   /// Global libssh2 init guard; libssh2_init runs once per process.
   private static let initOnce: Void = {
     _ = libssh2_init(0)
@@ -212,9 +221,11 @@ nonisolated final class Libssh2Connection: @unchecked Sendable {
 
   init(
     config: SSHConfig, privateKey: SecureEnclave.P256.Signing.PrivateKey?, execCommand: String? = nil,
-    forwardingOnly: Bool = false, unattended: Bool = false, knownHosts: KnownHostsStore = KnownHostsStore()
+    forwardingOnly: Bool = false, unattended: Bool = false, knownHosts: KnownHostsStore = KnownHostsStore(),
+    ptySize: TerminalGridSize = TerminalGridSize(rows: 24, columns: 80)
   ) {
     self.config = config
+    self.wantedPTYSize = ptySize
     self.privateKey = privateKey
     self.unattended = unattended
     self.execCommand = execCommand
@@ -246,18 +257,35 @@ nonisolated final class Libssh2Connection: @unchecked Sendable {
   }
 
   func resize(columns: Int, rows: Int) {
+    guard columns > 0, rows > 0 else { return }
+    ptySizeLock.lock()
+    wantedPTYSize = TerminalGridSize(rows: rows, columns: columns)
+    ptySizeLock.unlock()
     queue.async { [weak self] in
+      // No channel yet: the pty request will ask for this size.
       guard let self, let ch = self.channel else { return }
+      // The latest size, once: resizes queued behind the connect collapse into one window-change, and none at all
+      // when the pty was requested at that size.
+      let size = self.ptySize
+      guard size != self.sentPTYSize else { return }
+      self.sentPTYSize = size
       // The session is non-blocking, so libssh2_channel_request_pty_size_ex may
       // return EAGAIN while the window-change packet can't be sent yet. Drive
       // the request to completion with the same poll() loop as every other
       // channel op so a resize is never silently dropped (the shell must reflow).
-      var rc = libssh2_channel_request_pty_size_ex(ch, Int32(columns), Int32(rows), 0, 0)
+      var rc = libssh2_channel_request_pty_size_ex(ch, Int32(size.columns), Int32(size.rows), 0, 0)
       rc = self.driveChannel(rc) {
-        libssh2_channel_request_pty_size_ex(ch, Int32(columns), Int32(rows), 0, 0)
+        libssh2_channel_request_pty_size_ex(ch, Int32(size.columns), Int32(size.rows), 0, 0)
       }
       _ = rc
     }
+  }
+
+  /// The size the remote pty should have now (see `wantedPTYSize`).
+  var ptySize: TerminalGridSize {
+    ptySizeLock.lock()
+    defer { ptySizeLock.unlock() }
+    return wantedPTYSize
   }
 
   func close() {
@@ -713,9 +741,12 @@ nonisolated final class Libssh2Connection: @unchecked Sendable {
     channel = ch
 
     // Request a PTY (needed so remote output renders like a terminal and
-    // Ctrl+C ISIG works over the wire) in BOTH shell and exec modes.
-    let cols: Int32 = 80
-    let rows: Int32 = 24
+    // Ctrl+C ISIG works over the wire) in BOTH shell and exec modes, at the
+    // terminal's size: the shell's first prompt is drawn for it.
+    let size = ptySize
+    sentPTYSize = size
+    let cols = Int32(size.columns)
+    let rows = Int32(size.rows)
     let term = "xterm-256color"
     var rc = libssh2_channel_request_pty_ex(ch, term, UInt32(term.utf8.count), nil, 0, cols, rows, 0, 0)
     rc = driveChannel(rc) {
