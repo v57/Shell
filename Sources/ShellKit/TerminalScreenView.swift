@@ -263,6 +263,17 @@ public struct TerminalScreenView: View {
     Group {
       if let message = snapshot.message {
         messageView(message)
+          // The grid's size is measured here too: a terminal shows this while it connects, and an SSH pty is
+          // requested at the size the session has by then. Measured only by the grid, a first connection after
+          // launch asked for 80 columns, and the real width followed as a window-change that raced zsh's first
+          // prompt and stranded its "%" marker.
+          .background {
+            GeometryReader { geo in
+              Color.clear
+                .onAppear { resizeIfNeeded(to: geo.size, safeArea: geo.safeAreaInsets) }
+                .onChange(of: geo.size) { _, newSize in resizeIfNeeded(to: newSize, safeArea: geo.safeAreaInsets) }
+            }
+          }
           .transition(.opacity)
       } else {
         // The live grid is the ONLY interactive branch, so resize and the
