@@ -101,7 +101,7 @@ private struct TerminalSample: View {
       .overlay(alignment: .bottomTrailing) {
         Text(title)
           .font(.system(size: 11, weight: .medium))
-          .foregroundStyle(.secondary)
+          .foregroundStyle(.kitSecondary)
           .padding(.horizontal, 7)
           .padding(.vertical, 2)
           .background(.kitPanel, in: Capsule())
