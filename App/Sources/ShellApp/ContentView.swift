@@ -419,11 +419,13 @@ struct ContentView: View {
               .id(session.id)
               .transition(detailTransition)
               .terminalFileDrop(session)
-              .allowsHitTesting(!(model.directoryBrowser.visible && flags.isEnabled(.files)))
-              // A file open in the editor over it takes the keyboard (iPhone and iPad).
-              .disabled(model.directoryBrowser.editedFile != nil)
+              .allowsHitTesting(!filesCoverTerminal)
+              // A file open in the editor over it takes the keyboard (iPhone and iPad), and the Files panel over it
+              // sends the on-screen keyboard away: a disabled terminal resigns its first responder, and it comes back
+              // with the terminal (TerminalScreenView's `isEnabled`).
+              .disabled(model.directoryBrowser.editedFile != nil || filesTakeKeyboard)
 
-            if model.directoryBrowser.visible, flags.isEnabled(.files) {
+            if filesCoverTerminal {
               FilesPanelView(model: model.directoryBrowser)
                 .transition(.opacity)
                 .background(.kitWindow)
@@ -432,6 +434,21 @@ struct ContentView: View {
         }
       }
     }
+  }
+
+  /// Whether the Files panel is shown over the terminal (the feature on and the panel open).
+  private var filesCoverTerminal: Bool {
+    model.directoryBrowser.visible && flags.isEnabled(.files)
+  }
+
+  /// Whether the Files panel takes the keyboard from the terminal under it: on iPhone and iPad, where the terminal
+  /// would otherwise keep the on-screen keyboard up over the file list. The Mac keeps its focus as it was.
+  private var filesTakeKeyboard: Bool {
+    #if os(iOS)
+    filesCoverTerminal
+    #else
+    false
+    #endif
   }
 
   #if os(macOS)
