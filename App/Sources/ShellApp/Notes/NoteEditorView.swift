@@ -9,18 +9,22 @@ import MarkdownKit
 /// initial content; edits are pushed into the store via `onChange`, which
 /// autosaves 5s after the last keystroke. The window title and the sidebar row
 /// follow the first non-empty line (Notes.app style), so editing it renames the
-/// note. The markdown editor disables smart quotes/dashes and auto-focuses on
-/// appear, so neither needs to be handled here.
+/// note. The markdown editor disables smart quotes/dashes, so that needn't be
+/// handled here. An empty note (New Note's) opens with the caret in it and, on
+/// iPhone and iPad, the keyboard up: it opened unfocused, and the first tap only
+/// brought the keyboard.
 struct NoteEditorView: View {
   @Environment(AppModel.self) private var model
   let noteID: UUID
   @State private var commands = MarkdownEditorCommands()
 
   var body: some View {
+    let text = model.notes.decryptedNote(id: noteID)?.text ?? ""
     GuardedMarkdownEditor(
       editor: MarkdownEditorView(
-        text: model.notes.decryptedNote(id: noteID)?.text ?? "",
+        text: text,
         onChange: { model.notes.updateText($0, for: noteID) },
+        startsEditing: text.isEmpty,
         commands: commands
       ))
     .safeAreaInset(edge: .bottom, spacing: 0) { MarkdownQuickActionsBar(commands: commands) }
