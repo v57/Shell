@@ -1218,12 +1218,14 @@ extension TerminalScreenView {
       _ press: KeyPress, session: TerminalSession, anchorLine: Binding<Int?>
     ) -> KeyPress.Result {
       guard press.phase == .down || press.phase == .repeat else { return .ignored }
+      // The key's letter in the Latin layout: ⌘K, ⌘C, ⌃C… in any input language.
+      let latin = KitKeyboard.latin(press)
 
       #if os(Linux) || os(Windows)
         // The PC's Ctrl arrives as ⌘: Ctrl+key goes to the program, copy and paste take Shift.
         guard
           let flags = TerminalKeyMapper.pcModifiers(
-            key: press.key.character, modifierFlags: Self.nsFlags(from: press.modifiers),
+            key: latin.first ?? press.key.character, modifierFlags: Self.nsFlags(from: press.modifiers),
             hasSelection: session.selectionStart != nil, windowsStyle: Self.windowsStyleKeys)
         else { return .ignored }
       #else
@@ -1231,7 +1233,7 @@ extension TerminalScreenView {
       #endif
       // Cmd+K: clean stdout — the scrollback is wiped, so the viewport must
       // snap to the (new) bottom too.
-      if flags.contains(.command), press.key.character.lowercased() == "k" {
+      if flags.contains(.command), latin.lowercased() == "k" {
         session.clearStdout()
         ScrollModifier.snapToBottom(session: session, anchorLine: anchorLine)
         return .handled
@@ -1247,7 +1249,7 @@ extension TerminalScreenView {
       // charactersIgnoringModifiers is only consulted for ctrl+key control
       // sequences; printable keys report their KeyEquivalent character, while
       // special keys (arrows etc., which have a real keyCode) report nil.
-      let charactersIgnoringModifiers = keyCode == 0 ? String(press.key.character) : nil
+      let charactersIgnoringModifiers = keyCode == 0 ? latin : nil
       session.handleKey(
         characters: press.characters,
         charactersIgnoringModifiers: charactersIgnoringModifiers,
@@ -1917,7 +1919,8 @@ private final class TerminalKeyInput: UITextView {
         let value = String(char)
         session.handleKey(
           characters: value,
-          charactersIgnoringModifiers: value,
+          // A latched ⌃ with a Cyrillic letter sends the key in its place (⌃С is ⌃C).
+          charactersIgnoringModifiers: KitKeyboard.latin(value),
           keyCode: 0,
           modifierFlags: flags
         )

@@ -204,16 +204,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
-  /// The W key: "w" in the current layout, or, in a layout without Latin
-  /// letters (Russian gives "ц"), the key in W's place, as the menus match
-  /// ⌘-shortcuts there.
-  private static func isW(_ event: NSEvent) -> Bool {
-    guard let chars = event.charactersIgnoringModifiers?.lowercased() else { return false }
-    if chars == "w" { return true }
-    let latin = chars.unicodeScalars.allSatisfy { $0.isASCII }
-    return !latin && event.keyCode == 13  // kVK_ANSI_W
-  }
-
   /// ⌘W must close the selected session (or note/opened file) and NEVER the
   /// whole main window — regardless of which subview has focus and regardless
   /// of how many times SwiftUI regenerates the File menu. A local key monitor
@@ -228,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             !mods.contains(.shift),
             !mods.contains(.option),
             !mods.contains(.control),
-            Self.isW(event) else {
+            KitKeyboard.isKey(event.charactersIgnoringModifiers, keyCode: event.keyCode, "w") else {
         return event
       }
       // A modal sheet owns its ⌘W (dismiss it); don't close a session under it.
