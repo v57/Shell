@@ -204,12 +204,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
   }
 
+  /// The W key: "w" in the current layout, or, in a layout without Latin
+  /// letters (Russian gives "ц"), the key in W's place, as the menus match
+  /// ⌘-shortcuts there.
+  private static func isW(_ event: NSEvent) -> Bool {
+    guard let chars = event.charactersIgnoringModifiers?.lowercased() else { return false }
+    if chars == "w" { return true }
+    let latin = chars.unicodeScalars.allSatisfy { $0.isASCII }
+    return !latin && event.keyCode == 13  // kVK_ANSI_W
+  }
+
   /// ⌘W must close the selected session (or note/opened file) and NEVER the
   /// whole main window — regardless of which subview has focus and regardless
   /// of how many times SwiftUI regenerates the File menu. A local key monitor
   /// runs before menu-key-equivalent dispatch, so the system "Close" can never
-  /// win. Modal sheets keep their own ⌘W (they dismiss), and detached-item
-  /// windows still close normally (their ⌘W is passed through).
+  /// win. Modal sheets keep their own ⌘W (they dismiss), and every other
+  /// window (Settings, detached items) closes itself.
   private func installCmdWMonitor() {
     cmdWMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
       let mods = event.modifierFlags
@@ -218,25 +228,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             !mods.contains(.shift),
             !mods.contains(.option),
             !mods.contains(.control),
-            event.charactersIgnoringModifiers?.lowercased() == "w" else {
+            Self.isW(event) else {
         return event
       }
       // A modal sheet owns its ⌘W (dismiss it); don't close a session under it.
-      guard let window = NSApp.keyWindow, window.attachedSheet == nil else {
+      guard let window = NSApp.keyWindow ?? event.window, window.attachedSheet == nil else {
         return event
       }
-      // Route ⌘W to session-close only on the main window; detached-item
-      // windows close normally. Local monitors always fire on the main thread,
-      // so this is safe to assume as the MainActor.
-      let handled = MainActor.assumeIsolated {
+      // Route ⌘W to session-close only on the main window. Any other window
+      // (Settings, a detached item) closes itself here: passed on, the event
+      // would reach the Shell menu's ⌘W (the system Close is removed) and
+      // close a session instead. Local monitors always fire on the main
+      // thread, so this is safe to assume as the MainActor.
+      MainActor.assumeIsolated {
+        guard window === AppModel.shared.mainWindow else {
+          window.performClose(nil)
+          return
+        }
         // The in-window Actions overlay is non-modal; don't close a session
         // beneath it. Swallow the key as a no-op (Esc dismisses it).
-        if AppModel.shared.showingActions { return true }
-        if let main = AppModel.shared.mainWindow, window !== main { return false }
+        if AppModel.shared.showingActions { return }
         AppModel.shared.closeSelectedSessionAndSelectNeighbor()
-        return true
       }
-      return handled ? nil : event
+      return nil
     }
   }
 }

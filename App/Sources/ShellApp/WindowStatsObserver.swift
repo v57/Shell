@@ -101,6 +101,10 @@ struct WindowStatsObserver: NSViewRepresentable {
       guard self.window !== window else { return }
       detach()
       self.window = window
+      // This view sits in the main window's sidebar, so its window is the
+      // main window: ContentView's onAppear can run before any window is key
+      // and leave `mainWindow` unset, and the ⌘W monitor needs it.
+      AppModel.shared.mainWindow = window
       if enabled { monitor.start() }
       let center = NotificationCenter.default
       let observe: (Notification.Name) -> NSObjectProtocol = { name in
