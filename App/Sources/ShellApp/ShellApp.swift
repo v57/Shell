@@ -153,6 +153,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     AppModel.shared.flushForTermination()
   }
 
+  func applicationWillFinishLaunching(_ notification: Notification) {
+    #if DEBUG
+      // A screenshot demo launched with `-AppleInterfaceStyle Dark` is dark whatever the system's appearance is (the
+      // argument alone no longer changes an app's appearance), detached windows included, so recordings look the same
+      // at any time of day.
+      if ScreenshotDemo.isOn, UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" {
+        NSApp.appearance = NSAppearance(named: .darkAqua)
+      }
+    #endif
+  }
+
   func applicationDidFinishLaunching(_ notification: Notification) {
     DispatchQueue.main.async { [weak self] in
       self?.removeSystemCloseItems()
