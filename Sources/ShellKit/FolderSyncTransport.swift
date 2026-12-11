@@ -107,7 +107,8 @@ public final class FolderSyncTransport: TerminalTransport {
     started = true
     // The run shows its log from the start; the login's progress is in it.
     onConnected?()
-    line("Sync \(settings.localPath) → \(destination):\(settings.remotePath)")
+    let localPath = FolderSyncPath.shown((settings.localPath as NSString).expandingTildeInPath, home: NSHomeDirectory())
+    line("Sync \(localPath) → \(destination):\(settings.remotePath)")
     line("Connecting to \(destination)…")
     task = Task { [weak self] in await self?.prepare() }
   }
@@ -238,13 +239,14 @@ public final class FolderSyncTransport: TerminalTransport {
 
   private func printPlan(_ preparation: FolderSyncPreparation) {
     let plan = preparation.plan
-    line("Local: \(preparation.localCount) files and folders. \(destination): \(preparation.remoteCount) in \(plan.remoteRoot).")
+    let remoteRoot = FolderSyncPath.shown(plan.remoteRoot, home: preparation.remoteHome)
+    line("Local: \(preparation.localCount) files and folders. \(destination): \(preparation.remoteCount) in \(remoteRoot).")
     switch plan.comparison {
     case .sha256: line("Files of the same size compared by SHA-256.")
     case .modificationTime: line("The host has no sha256sum or shasum: files of the same size compared by modification time.")
     case .none: break
     }
-    if plan.createsRoot { line("  create   \(plan.remoteRoot)/ (doesn’t exist yet)") }
+    if plan.createsRoot { line("  create   \(remoteRoot)/ (doesn’t exist yet)") }
     for removal in plan.replacements { line("  replace  \(removal.path)\(removal.kind == .directory ? "/" : "") (another kind of file is there)") }
     for folder in plan.directories { line("  mkdir    \(folder)/") }
     for upload in plan.uploads {

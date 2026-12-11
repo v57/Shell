@@ -83,6 +83,15 @@ nonisolated public enum FolderSyncError: LocalizedError, Equatable, Sendable {
 // MARK: - Paths
 
 nonisolated public enum FolderSyncPath {
+  /// `path` as the log shows it: below `home`, as `~/…` (shorter, and the account's folder name stays out of it).
+  public static func shown(_ path: String, home: String?) -> String {
+    guard let home, !home.isEmpty, home != "/" else { return path }
+    let base = home.hasSuffix("/") ? String(home.dropLast()) : home
+    if path == base { return "~" }
+    if path.hasPrefix(base + "/") { return "~" + path.dropFirst(base.count) }
+    return path
+  }
+
   /// A path relative to the synced folder that stays inside it: not empty, not absolute, no empty, `.` or `..`
   /// part, no NUL. Every remote path the engine touches is the folder joined with one of these.
   public static func isSafe(_ relative: String) -> Bool {

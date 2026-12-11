@@ -98,6 +98,8 @@ nonisolated public struct FolderSyncPreparation: Sendable {
   public var localSkipped: [FolderSyncPlan.Skip]
   public var localCount: Int
   public var remoteCount: Int
+  /// The host's home folder as it resolves it, for showing paths below it as `~/…`.
+  public var remoteHome: String? = nil
 }
 
 /// Lists both sides, compares them (`FolderSyncPlanner`) and applies the plan. Changes nothing on the host until
@@ -125,7 +127,7 @@ nonisolated public struct FolderSyncEngine: Sendable {
     let excludes = FolderSyncExcludes(settings.excludes)
     let limit = entryLimit
 
-    status?("Reading \(localRoot.path)…")
+    status?("Reading \(FolderSyncPath.shown(localRoot.path, home: NSHomeDirectory()))…")
     let local = try await Task.detached(priority: .userInitiated) {
       try Self.scanLocal(root: localRoot, excludes: excludes, limit: limit)
     }.value
@@ -151,7 +153,7 @@ nonisolated public struct FolderSyncEngine: Sendable {
 
     var remoteScan = FolderSyncRemoteScan(entries: [], foldersWithExcluded: [])
     if rootExists {
-      status?("Listing \(resolved) on the host…")
+      status?("Listing \(FolderSyncPath.shown(resolved, home: home)) on the host…")
       remoteScan = try await Self.scanRemote(root: resolved, remote: remote, excludes: excludes, limit: limit)
     }
 
@@ -180,7 +182,7 @@ nonisolated public struct FolderSyncEngine: Sendable {
     plan.skipped.insert(contentsOf: local.skipped, at: 0)
     return FolderSyncPreparation(
       plan: plan, localRoot: localRoot, localSkipped: local.skipped, localCount: local.entries.count,
-      remoteCount: remoteScan.entries.count)
+      remoteCount: remoteScan.entries.count, remoteHome: home)
   }
 
   /// A relative root made absolute against the login folder (for a folder that doesn't exist yet).
