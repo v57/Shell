@@ -185,8 +185,13 @@ extension AppModel {
     case (.goToFolder, .session(let id)):
       guard let session = session(id), let file = files.first else { return }
       let folder = file.isDirectory ? file.url.path : file.url.deletingLastPathComponent().path
-      guard let word = FileCommandBuilder.terminalWord(folder) else { return refuseControlCharacters(in: [folder]) }
-      session.send("cd " + word + "\r")
+      // Below the home folder as `~/…`: shorter to read in the terminal and its history.
+      let home = NSHomeDirectory()
+      let relative = folder.hasPrefix(home + "/") ? String(folder.dropFirst(home.count + 1)) : nil
+      guard let word = FileCommandBuilder.terminalWord(relative ?? folder) else {
+        return refuseControlCharacters(in: [folder])
+      }
+      session.send("cd " + (folder == home ? "~" : relative != nil ? "~/" + word : word) + "\r")
       selection = .session(id)
     case (.copyToNote, .notes):
       copyToNotes(files.filter { !$0.isDirectory })
