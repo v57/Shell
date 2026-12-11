@@ -127,7 +127,7 @@ final class WebSessionRuntime {
   /// The remote host + port the tunnel targets: derived from the host's URL
   /// (the SSH host's own view of the service, e.g. `http://localhost:8080`).
   static func target(from urlString: String) -> (host: String, port: Int) {
-    let url = URL(string: urlString)
+    let url = URL(string: withScheme(urlString))
     let scheme = url?.scheme?.lowercased() ?? ""
     let host = url?.host.flatMap { $0.isEmpty ? nil : $0 } ?? "localhost"
     let port = url?.port ?? (scheme == "https" ? 443 : 80)
@@ -137,11 +137,19 @@ final class WebSessionRuntime {
   /// Rewrites the host's URL into the reachable local URL the WebView loads:
   /// same scheme/path, but host `127.0.0.1` and the bound tunnel port.
   static func localURL(from urlString: String, boundPort: Int) -> URL? {
+    let urlString = withScheme(urlString)
     guard var components = URLComponents(string: urlString) else {
       return URL(string: urlString)
     }
     components.host = "127.0.0.1"
     components.port = boundPort
     return components.url
+  }
+
+  /// An address typed without a scheme ("localhost:3000") as `http://…`: otherwise "localhost" read as the scheme, the
+  /// tunnel went to port 80 and the page never left "Connecting".
+  static func withScheme(_ urlString: String) -> String {
+    let trimmed = urlString.trimmingCharacters(in: .whitespaces)
+    return trimmed.contains("://") ? trimmed : "http://" + trimmed
   }
 }
