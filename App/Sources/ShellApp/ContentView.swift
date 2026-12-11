@@ -790,8 +790,8 @@ struct ContentView: View {
   /// the shell's `cd`. Local sessions read the child's live cwd via libproc;
   /// ssh-backed sessions run a throttled `pwd` over the live transport and
   /// read the published cwd. Non-selected/cleared sessions hide the subtitle.
-  /// The home-directory prefix is shortened to `~` for display — LOCAL only
-  /// (the remote home is on another host, so remote paths are shown in full).
+  /// The home-directory prefix is shortened to `~` for display: this Mac's for
+  /// a local session, the host's (`remoteHomeDirectory`) for a remote one.
   private func refreshLocalDirectory() {
     let session = presentedSession
     let kind = session.map { model.kind(of: $0) }
@@ -851,7 +851,8 @@ struct ContentView: View {
     } else if case .screen(let info)? = kind, !info.isRemote {
       localDirectoryText = (path as NSString).abbreviatingWithTildeInPath
     } else {
-      localDirectoryText = path
+      // A host's path with the host's own home as `~`, as its prompt shows it.
+      localDirectoryText = TerminalSession.abbreviating(path, home: session?.remoteHomeDirectory)
     }
   }
 

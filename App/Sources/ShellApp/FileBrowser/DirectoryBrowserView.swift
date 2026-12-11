@@ -54,6 +54,8 @@ struct DirectoryBrowserView: View {
   /// (`.ssh`). Drives the drag payload's `remote` so a dragged row can be
   /// materialized (downloaded) before drag-out. Nil for local listings.
   let sshConfig: SSHConfig?
+  /// The home folder the path bar shows as `~`: the host's for a remote session, nil for this Mac's.
+  let home: String?
 
   /// Double-clicking a directory emits `navigate(into:)`.
   var onNavigate: (FileRow) -> Void
@@ -89,7 +91,7 @@ struct DirectoryBrowserView: View {
   init(
     rows: [FileRow], path: String, selection: Binding<Set<String>>,
     sortOrder: Binding<[KeyPathComparator<FileRow>]>, isLoading: Bool = false,
-    errorMessage: String? = nil, sshConfig: SSHConfig? = nil, onNavigate: @escaping (FileRow) -> Void = { _ in },
+    errorMessage: String? = nil, sshConfig: SSHConfig? = nil, home: String? = nil, onNavigate: @escaping (FileRow) -> Void = { _ in },
     onOpen: @escaping (FileRow) -> Void = { _ in }, onNavigateUp: @escaping () -> Void = {},
     onRetry: @escaping () -> Void = {}, onNavigateTo: @escaping (String) -> Void = { _ in },
     onRefresh: @escaping () async -> Void = {}, onDelete: @escaping (Set<String>) -> Void = { _ in },
@@ -107,6 +109,7 @@ struct DirectoryBrowserView: View {
     self.isLoading = isLoading
     self.errorMessage = errorMessage
     self.sshConfig = sshConfig
+    self.home = home
     self.onNavigate = onNavigate
     self.onOpen = onOpen
     self.onNavigateUp = onNavigateUp
@@ -125,7 +128,7 @@ struct DirectoryBrowserView: View {
     // The rows scroll on under the path bar, the window's ground fading behind it.
     content
       .kitEdgeBar(.top) {
-        BreadcrumbBar(path: path, canNavigateUp: canNavigateUp, onNavigateUp: onNavigateUp, onNavigateTo: onNavigateTo)
+        BreadcrumbBar(path: path, home: home ?? NSHomeDirectory(), canNavigateUp: canNavigateUp, onNavigateUp: onNavigateUp, onNavigateTo: onNavigateTo)
       }
     #if !os(iOS)
       .frame(minWidth: 480)
@@ -427,10 +430,12 @@ extension FileRow {
   fileprivate var sortableModified: Date { modified ?? .distantPast }
 }
 
-/// The top bar: an "up" button plus the path as the kit's path bar. The home directory is shortened to `~` (the same
-/// rule `ContentView.refreshLocalDirectory` applies to the window subtitle).
+/// The top bar: an "up" button plus the path as the kit's path bar. The home directory (the host's, for a remote
+/// session) is shortened to `~` (the same rule `ContentView.refreshLocalDirectory` applies to the window subtitle).
 private struct BreadcrumbBar: View {
   let path: String
+  /// The folder shown as `~`.
+  let home: String
   let canNavigateUp: Bool
   let onNavigateUp: () -> Void
   let onNavigateTo: (String) -> Void
@@ -443,7 +448,7 @@ private struct BreadcrumbBar: View {
         .disabled(!canNavigateUp)
         .kitHelp("Up", shortcut: "⇧⌘U")
 
-      let crumbs = Self.crumbs(of: path)
+      let crumbs = Self.crumbs(of: path, home: home)
       if crumbs.isEmpty {
         Text("Path not set").kitFont(.callout).foregroundStyle(.kitSecondary)
       } else {
@@ -464,9 +469,8 @@ private struct BreadcrumbBar: View {
 
   /// The breadcrumb components and the absolute directory each one stands for, with the home-directory prefix
   /// collapsed to `~`.
-  static func crumbs(of path: String) -> [(title: String, path: String)] {
+  static func crumbs(of path: String, home: String = NSHomeDirectory()) -> [(title: String, path: String)] {
     guard !path.isEmpty else { return [] }
-    let home = NSHomeDirectory()
     var crumbs: [(title: String, path: String)] = []
     var base: String
     let rest: Substring

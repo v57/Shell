@@ -154,6 +154,18 @@ public final class TerminalSession: Identifiable {
   /// which is otherwise unknown from outside the host.
   public var remoteCurrentDirectory: URL?
 
+  /// The remote login's home folder (`$HOME` on the host), read with `remoteCurrentDirectory`, so a remote path can be
+  /// shown with `~` as the host's own prompt shows it. Nil until the first read, and for local sessions.
+  public var remoteHomeDirectory: String?
+
+  /// `path` with the home folder `home` shortened to `~`; unchanged without a home or outside it.
+  public static func abbreviating(_ path: String, home: String?) -> String {
+    guard let home, home.count > 1 else { return path }
+    if path == home { return "~" }
+    if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
+    return path
+  }
+
   @ObservationIgnored
   private var lastRemoteCWDReadAt: Date?
 
@@ -190,6 +202,7 @@ public final class TerminalSession: Identifiable {
       [ -n "$c" ] && d=$(lsof -a -d cwd -p "$c" -Fn 2>/dev/null | sed -n 's/^n//p')
     fi
     case "$d" in /*) printf '%s\n' "$d" ;; *) pwd ;; esac
+    printf 'home:%s\n' "$HOME"
 
     """#
 
@@ -207,22 +220,26 @@ public final class TerminalSession: Identifiable {
     lastRemoteCWDReadAt = Date()
     let completion: @Sendable (Result<RemoteCommandResult, Error>) -> Void = { [weak self] result in
       guard case .success(let remote) = result, remote.exitStatus == 0 else { return }
-      // `pwd` on a remote shell returns an absolute path; ignore anything else
-      // (e.g. a bare "~" or an empty reply) so we never publish a bogus URL.
-      let line = remote.stdout
+      let lines = remote.stdout
         .split(whereSeparator: { $0.isNewline })
         .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-        .first(where: { !$0.isEmpty })
+      // The home folder's line ("home:/home/deploy"), printed after the folder.
+      let home = lines.first { $0.hasPrefix("home:/") }.map { String($0.dropFirst("home:".count)) }
+      // `pwd` on a remote shell returns an absolute path; ignore anything else
+      // (e.g. a bare "~" or an empty reply) so we never publish a bogus URL.
+      let line = lines.first(where: { !$0.isEmpty && !$0.hasPrefix("home:") })
       guard let line, line.hasPrefix("/") else { return }
       // The engine delivers the completion on the main thread, so assume the
       // actor and publish directly — avoids a captured-var warning that a
       // `Task { @MainActor in self?... }` would otherwise trip.
       MainActor.assumeIsolated {
         self?.remoteCurrentDirectory = URL(fileURLWithPath: line)
+        if let home { self?.remoteHomeDirectory = home }
       }
     }
     if let command {
-      ssh.runCommand(command, completion: completion)
+      // The command's own status still decides; the home line comes after.
+      ssh.runCommand(command + "\ns=$?; printf 'home:%s\\n' \"$HOME\"; exit $s", completion: completion)
     } else {
       // No terminal, so the script's own processes aren't taken for the shell's.
       ssh.runCommand("sh -s", terminal: false, input: Data(Self.remoteDirectoryScript.utf8), completion: completion)
