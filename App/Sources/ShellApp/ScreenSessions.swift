@@ -716,9 +716,16 @@ final class RemoteScreenSessionsScanner {
       for (transport, origin) in hostEntries {
         for command in commands {
           let output = await withCheckedContinuation { (cont: CheckedContinuation<String?, Never>) in
-            transport.runCommand(command) { result in
-              if case .success(let r) = result { cont.resume(returning: r.stdout) }
-              else { cont.resume(returning: nil) }
+            // No terminal: the listing's standard output alone. With one, an error went into the output
+            // ("zsh:1: command not found: tmux" on a host without tmux) and the parser took it for a session.
+            transport.runCommand(command, terminal: false) { result in
+              // A failed tmux or session listing lists nothing. `screen -ls` exits 1 even when it lists sessions,
+              // so its output always counts.
+              if case .success(let r) = result, r.exitStatus == 0 || command == ScreenSessionsParser.screenListCommand {
+                cont.resume(returning: r.stdout)
+              } else {
+                cont.resume(returning: nil)
+              }
             }
           }
           guard let output else { continue }
