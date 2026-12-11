@@ -1010,7 +1010,7 @@ extension ConnectionKind {
     switch self {
     case .local: [thisComputerName]
     case .screen(let info): [info.kind == .tmux ? "tmux" : info.kind == .session ? "session" : "screen"]
-    case .ssh(let config): ["\(config.user)@\(config.host)"]
+    case .ssh(let config): [ScreenshotDemo.shownAddress(of: config) ?? "\(config.user)@\(config.host)"]
     case .action(let spec): [spec.config?.displayName ?? "Local"]
     case .web(let web): [web.url]
     case .database(let connection): [connection.subtitle]

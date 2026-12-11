@@ -864,7 +864,7 @@ final class AppModel {
     // scrollback. A shell the user ends (`exit`) just closes.
     let session = TerminalSession(
       transport: SSHSession(config: config, startSize: TerminalSession.lastLaidOutGridSize),
-      startupMessage: "Connecting to \(config.host)…",
+      startupMessage: "Connecting to \(ScreenshotDemo.shownHost(of: config))…",
       reconnect: { SSHSession(config: config, unattended: true) }
     )
     sessionKinds[session.id] = .ssh(config)
@@ -2295,7 +2295,7 @@ final class AppModel {
       startupMessage = nil
     } else if let config = spec.config {
       transport = SSHSession(config: config, execCommand: spec.action.commands, startSize: TerminalSession.lastLaidOutGridSize)
-      startupMessage = "Connecting to \(config.host)…"
+      startupMessage = "Connecting to \(ScreenshotDemo.shownHost(of: config))…"
     } else {
       #if os(macOS) || os(Windows) || os(Linux)
       // -lic (login + interactive + command) sources ~/.zshrc so the

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ShellDatabaseEngines
 import ShellKit
@@ -6,11 +7,12 @@ import VaultKit
 /// Debug builds: `--screenshot-demo` runs Shell on made-up hosts, databases and notes for the screenshots
 /// (`.dev/screenshots.json`), never the user's. The vault opens a fresh store in a temporary folder and never syncs;
 /// its keys, passwords and the encrypted files' key are in memory (`VaultSecrets.useInMemoryStore()`), so a demo run
-/// never reads or writes the user's keychain, except this Mac's SSH key (`VaultIdentity`) when `--ssh-host` logs in;
+/// never reads or writes the user's keychain;
 /// actions, web pages and history are the demo's own (debug builds share the installed app's defaults); the
 /// screen/tmux monitor stays off, since it lists the Mac's real sessions (`--persistent-sessions` turns it on; launch
 /// with your own `XDG_RUNTIME_DIR` for a `session` daemon of its own). `.dev/screenshots.json` also gives the launch a
-/// `ZDOTDIR` with a plain prompt.
+/// `ZDOTDIR` with a plain prompt. Logins sign with a Secure Enclave key made for the run and kept in memory
+/// (`SSHKeychain.demoKey`), never this Mac's key, so the demo never reads the keychain.
 ///
 ///   --screenshot-demo         the demo
 ///   --run <command>           typed into the first terminal
@@ -28,8 +30,19 @@ import VaultKit
 ///   --web <url>               opens a web session on that page
 ///   --echo-terminal           opens a terminal on an echo, for checking terminal input on iOS without a host
 ///   --database-link <link>    adds a database connection from a link (`sqlite:///path/shop.db`, a server's URL)
-///   --ssh-host <user@host:port>  adds an SSH host (this Mac's key) named "Test host"; the link's connection goes
-///                             through it
+///   --ssh-host <user@host:port>  adds an SSH host named "Test host" in place of the made-up atlas-web-1 (and the
+///                             made-up databases); the link's connection goes through it
+///   --ssh-host-name <name>    names that host
+///   --ssh-host-fingerprint <SHA256:…>  trusts that host key, so no "Untrusted host key" question comes up
+///   --ssh-host-shown <user@host>  what the title and the host's tooltip show as the host's address (a recording's
+///                             test server runs as the Mac's own account: this keeps that name out of the picture)
+///   --ssh-public-key <path>   writes the run's key (an `authorized_keys` line) to that file, for a test server
+///   --database-name <name>    names the link's connection
+///   --action <name>=<commands>  an action of the demo's (repeatable; in place of the made-up ones), in the Atlas
+///                             category, run locally
+///   --action-web <name>=<address>    the page an `--action` opens once it runs
+///   --action-needs <name>=<action>   an `--action` started first (one given before it)
+///   --sync-action <name>=<local folder>=<folder on the host>  a folder sync action to the `--ssh-host` host
 ///
 /// Database's own arguments then open its pages, as in the Database app (DatabaseUI's `DebugDriver`): `--select
 /// "Name/main/orders"` (a path of tree titles), `--new-query "SELECT 1" [--run]`, `--view cards|json`, `--filter`,
@@ -49,6 +62,11 @@ enum ScreenshotDemo {
   static func value(_ option: String, in arguments: [String] = CommandLine.arguments) -> String? {
     guard let index = arguments.firstIndex(of: option), index + 1 < arguments.count else { return nil }
     return arguments[index + 1]
+  }
+
+  /// Every value of an option given more than once.
+  static func values(_ option: String, in arguments: [String] = CommandLine.arguments) -> [String] {
+    arguments.indices.filter { arguments[$0] == option && $0 + 1 < arguments.count }.map { arguments[$0 + 1] }
   }
 
   static func flag(_ option: String, in arguments: [String] = CommandLine.arguments) -> Bool {
@@ -72,10 +90,35 @@ enum ScreenshotDemo {
   /// history and the scan cache are encrypted with (`SecureFileStore`) never reach the user's keychain.
   static func prepare() {
     VaultSecrets.useInMemoryStore()
+    #if DEBUG
+      if let key = try? SecureEnclave.P256.Signing.PrivateKey() {
+        SSHKeychain.demoKey = key
+        if let path = value("--ssh-public-key") {
+          let line = SSHKeychain.publicKeyOpenSSHLine(for: key, comment: "shell-demo") + "\n"
+          try? line.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+      }
+    #endif
     try? FileManager.default.removeItem(at: folder)
     let vault = folder.appendingPathComponent("Vault", isDirectory: true)
     try? FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
     setenv("VAULT_DIRECTORY", vault.path, 1)
+  }
+
+  /// The `--ssh-host` host's id.
+  nonisolated(unsafe) private static var testHostID: UUID?
+
+  /// What a host's address shows as (the title's status line, the host's tooltip): `--ssh-host-shown` for the test
+  /// host, nil for every other host and outside the demo.
+  static func shownAddress(of config: SSHConfig) -> String? {
+    guard isOn, config.id == testHostID else { return nil }
+    return value("--ssh-host-shown")
+  }
+
+  /// The host part of `shownAddress` (what "Connecting to …" names).
+  static func shownHost(of config: SSHConfig) -> String {
+    guard let shown = shownAddress(of: config) else { return config.host }
+    return shown.split(separator: "@").last.map(String.init) ?? shown
   }
 
   /// The demo's notes by name, for `--note`.
@@ -86,10 +129,32 @@ enum ScreenshotDemo {
 
   /// The demo's records (the scene itself is `open`'s).
   @MainActor static func apply(to model: AppModel) {
+    // A test host takes the made-up atlas-web-1's place, and its databases'.
+    let testHostAddress = value("--ssh-host")
     let atlas = SSHConfig(name: "atlas-web-1", host: "web1.atlas.example.com", user: "deploy")
     let staging = SSHConfig(name: "staging", host: "staging.atlas.example.com", user: "maya")
     let pi = SSHConfig(name: "Raspberry Pi", host: "pi.local", user: "pi")
-    for config in [atlas, staging, pi] { model.updateConnection(config) }
+    // The test host first, as the list's first host.
+    var testHost: SSHConfig?
+    if let address = testHostAddress, let at = address.firstIndex(of: "@") {
+      let server = address[address.index(after: at)...].split(separator: ":")
+      let config = SSHConfig(
+        name: value("--ssh-host-name") ?? "Test host", host: String(server[0]), user: String(address[..<at]),
+        port: server.count > 1 ? Int(server[1]) ?? 22 : 22)
+      model.updateConnection(config)
+      testHost = config
+      testHostID = config.id
+      if let fingerprint = value("--ssh-host-fingerprint"), let store = VaultStore.shared {
+        if var host = try? store.record(VaultHost.self, id: config.vaultID) {
+          host.hostname = config.host
+          host.port = config.port
+          try? store.trust(fingerprint: fingerprint, for: host)
+        } else {
+          try? store.trust(fingerprint: fingerprint, host: config.host, port: config.port)
+        }
+      }
+    }
+    for config in testHostAddress == nil ? [atlas, staging, pi] : [staging, pi] { model.updateConnection(config) }
     #if DEBUG
     // Devices on the user's Hub, as the Vault app keeps them: the Hub glyph and its tooltip.
     for name in ["studio-mac", "home-nas"] {
@@ -98,6 +163,7 @@ enum ScreenshotDemo {
     #endif
 
     #if DEBUG
+    if testHostAddress == nil {
     // Two used lately (the cache saved twice, as an app and a duplicate can), one unused for weeks: the Databases
     // card lists the first two and keeps Catalog behind Show 1 More.
     let day: TimeInterval = 24 * 3600
@@ -114,14 +180,43 @@ enum ScreenshotDemo {
     model.saveDemoDatabaseConnection(
       DatabaseConnection(engine: .mongodb, name: "Catalog", host: "localhost", port: 27017, database: "catalog"),
       usedAgo: 30 * day)
+    }
     #endif
 
-    for (name, category, commands) in [
+    let given = values("--action").compactMap { entry -> (String, String)? in
+      guard let equals = entry.firstIndex(of: "=") else { return nil }
+      return (String(entry[..<equals]), String(entry[entry.index(after: equals)...]))
+    }
+    // `--action-web <name>=<address>` and `--action-needs <name>=<other action>`: an action's page and dependency.
+    func pairs(_ option: String) -> [String: String] {
+      Dictionary(values(option).compactMap { entry in
+        entry.firstIndex(of: "=").map { (String(entry[..<$0]), String(entry[entry.index(after: $0)...])) }
+      }, uniquingKeysWith: { $1 })
+    }
+    let web = pairs("--action-web"), needs = pairs("--action-needs")
+    var savedIDs: [String: UUID] = [:]
+    for (name, commands) in given {
+      let id = UUID()
+      savedIDs[name] = id
+      model.actions.save(
+        Action(
+          id: id, name: name, category: "Atlas", commands: commands, webAddress: web[name] ?? "",
+          dependencies: needs[name].flatMap { savedIDs[$0] }.map { [$0] } ?? []))
+    }
+    for entry in values("--sync-action") {
+      let parts = entry.split(separator: "=", maxSplits: 2).map(String.init)
+      guard parts.count == 3, let testHost else { continue }
+      model.actions.save(
+        Action(
+          name: parts[0], category: "Atlas", appliesToLocal: false, sshConnectionIDs: [testHost.id],
+          folderSync: FolderSyncSettings(localPath: parts[1], remotePath: parts[2])))
+    }
+    for (name, category, commands) in given.isEmpty && values("--sync-action").isEmpty ? [
       ("Build", "Atlas", "swift build"), ("Test", "Atlas", "swift test"), ("Deploy", "Atlas", "atlas deploy --tag v2.0"),
       ("Tail logs", "Servers", "journalctl -u atlas -f"), ("Restart", "Servers", "sudo systemctl restart atlas"),
       ("Disk usage", "Servers", "df -h"), ("Postgres", "Daemons", "postgres -D /usr/local/var/postgres"),
       ("Redis", "Daemons", "redis-server"),
-    ] {
+    ] : [] {
       model.actions.save(
         Action(name: name, category: category, appliesToFutureSSHConnections: category == "Servers", commands: commands))
     }
@@ -130,17 +225,9 @@ enum ScreenshotDemo {
       noteIDs[name] = model.notes.addNote(named: name, text: text, encrypted: false).id
     }
 
-    var testHost: SSHConfig?
-    if let address = value("--ssh-host"), let at = address.firstIndex(of: "@") {
-      let server = address[address.index(after: at)...].split(separator: ":")
-      let config = SSHConfig(
-        name: "Test host", host: String(server[0]), user: String(address[..<at]),
-        port: server.count > 1 ? Int(server[1]) ?? 22 : 22)
-      model.updateConnection(config)
-      testHost = config
-    }
     if let link = value("--database-link"), let parsed = ConnectionLink.parse(link) {
       var profile = parsed.profile
+      if let name = value("--database-name") { profile.name = name }
       if profile.name.isEmpty { profile.name = profile.displayName }
       if let testHost {
         profile.ssh.enabled = true

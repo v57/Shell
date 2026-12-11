@@ -267,6 +267,7 @@ private struct SSHConfigRow: View {
 
   /// "deploy@atlas.example.com:2222", the port only when it isn't 22.
   private var address: String {
-    (config.user.isEmpty ? config.host : "\(config.user)@\(config.host)") + (config.port == 22 ? "" : ":\(config.port)")
+    if let shown = ScreenshotDemo.shownAddress(of: config) { return shown }
+    return (config.user.isEmpty ? config.host : "\(config.user)@\(config.host)") + (config.port == 22 ? "" : ":\(config.port)")
   }
 }

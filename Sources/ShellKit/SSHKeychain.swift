@@ -50,6 +50,9 @@ public nonisolated enum SSHKeychain {
   /// a plain read also searches the login keychain and the shared group, where any process could plant a key it
   /// keeps a copy of, and that key would become the device's SSH and vault identity (security audit M5, L2).
   public static func loadOrCreateDefaultKey() throws -> SecureEnclave.P256.Signing.PrivateKey {
+    #if DEBUG
+      if let demoKey { return demoKey }
+    #endif
     if !VaultIdentity.exists, let legacy = legacyIdentity() {
       try? VaultIdentity.adopt(legacy)
     }
@@ -59,6 +62,9 @@ public nonisolated enum SSHKeychain {
   /// Before a login uses this device's key: asks if the key needs the user and no window is open, unless `unattended`, and
   /// throws if there's no yes. Blocks while asking. A key made before that does nothing here (`VaultIdentity`).
   static func confirmKeyUse(reason: String, unattended: Bool) throws {
+    #if DEBUG
+      if demoKey != nil { return }
+    #endif
     try VaultIdentity.confirm(reason: reason, unattended: unattended)
   }
 
@@ -66,8 +72,18 @@ public nonisolated enum SSHKeychain {
   static func signature(
     for data: Data, key: SecureEnclave.P256.Signing.PrivateKey
   ) throws -> P256.Signing.ECDSASignature {
-    try VaultIdentity.signature(for: data, key: key)
+    #if DEBUG
+      if demoKey != nil { return try key.signature(for: data) }
+    #endif
+    return try VaultIdentity.signature(for: data, key: key)
   }
+
+  #if DEBUG
+    /// Debug builds' screenshot demo: a Secure Enclave key made for this run and kept in memory, used in place of this
+    /// device's key (`VaultIdentity`), so a demo login never reads the keychain and never shows the user's key. Set
+    /// before anything logs in; nil otherwise.
+    nonisolated(unsafe) public static var demoKey: SecureEnclave.P256.Signing.PrivateKey?
+  #endif
 
   private static func loadOrCreateKey(
     account: String,

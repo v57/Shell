@@ -48,6 +48,14 @@ final class DeviceKeyStore {
   @discardableResult
   func publishThisDevice() -> Bool {
     guard let store = vault.store else { return false }
+    #if DEBUG
+      // The screenshot demo's key lives in memory only (`SSHKeychain.demoKey`); publishing would make the device's
+      // real key in the keychain, which a demo run never touches.
+      if SSHKeychain.demoKey != nil {
+        refreshOnActivation()
+        return true
+      }
+    #endif
     do {
       // Shell's key from before the vault becomes the shared one (`SSHKeychain`).
       _ = try SSHKeychain.loadOrCreateDefaultKey()
