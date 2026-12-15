@@ -95,7 +95,11 @@ enum ScreenshotDemo {
         SSHKeychain.demoKey = key
         if let path = value("--ssh-public-key") {
           let line = SSHKeychain.publicKeyOpenSSHLine(for: key, comment: "shell-demo") + "\n"
-          try? line.write(toFile: path, atomically: true, encoding: .utf8)
+          // "~/…" is the app's own container on iPhone and iPad, whose path isn't known before the launch (and
+          // whose Documents folder may not exist yet).
+          let file = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+          try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+          try? line.write(to: file, atomically: true, encoding: .utf8)
         }
       }
     #endif
