@@ -91,4 +91,27 @@ struct TerminalScreenSwitchTests {
     #expect(rowText(s, 0) == "top")
     #expect(rowText(s, 4).hasSuffix("X"))
   }
+
+  /// What macOS's top sends: "\r", then the line's number alone (VPA). Without it every line was written over row 1.
+  @Test func topPlacesItsLinesByRow() {
+    let p = parser(columns: 30, rows: 5)
+    feed(p, "\u{1b}[?1049h\u{1b}[1;5r\u{1b}[H\u{1b}[2JProcesses: 721\u{1b}[1;25H11:18\r\u{1b}[2dLoad Avg: 1.49\r\u{1b}[4dPhysMem: 17G")
+    feed(p, "\u{1b}[2;11H2.50\u{1b}[5dend\u{1b}[99dx")
+    let s = p.snapshot()
+    #expect(rowText(s, 0) == "Processes: 721          11:18")
+    #expect(rowText(s, 1) == "Load Avg: 2.50")
+    #expect(rowText(s, 2) == "")
+    #expect(rowText(s, 3) == "PhysMem: 17G")
+    // The column stays, and a row past the last is the last.
+    #expect(rowText(s, 4) == "              endx")
+  }
+
+  @Test func relativeMovesAndRepeats() {
+    let p = parser(columns: 20, rows: 4)
+    feed(p, "a\u{1b}[3ab\u{1b}[2ec\u{1b}[2`d\r\n=\u{1b}[4b")
+    let s = p.snapshot()
+    #expect(rowText(s, 0) == "a   b")
+    #expect(rowText(s, 2) == " d   c")
+    #expect(rowText(s, 3) == "=====")
+  }
 }

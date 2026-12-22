@@ -16,6 +16,8 @@ public final class TerminalOutputParser {
   private var pendingCSI = ""
   private var utf8Buffer: [UInt8] = []
   private var utf8Remaining = 0
+  /// The last character written, for REP.
+  private var lastPrinted: Character?
   private(set) var bracketedPasteEnabled = false
   /// Bumped on content-invalidating events (full clears, RIS, alt-screen
   /// switches) so stale selections can be dropped (see TerminalSession).
@@ -336,12 +338,29 @@ public final class TerminalOutputParser {
       mutateActiveGrid { grid in
         grid.moveCursor(rowDelta: -max(params.first ?? 1, 1), columnDelta: -grid.cursor.column)
       }
-    case UInt8(ascii: "G"):
+    case UInt8(ascii: "G"), UInt8(ascii: "`"):
+      // CHA, HPA
       mutateActiveGrid { $0.setCursor(column: max((params.first ?? 1) - 1, 0)) }
+    case UInt8(ascii: "d"):
+      // VPA: the row alone; the column stays. macOS's top places every line with it.
+      mutateActiveGrid { $0.setCursor(row: max((params.first ?? 1) - 1, 0)) }
+    case UInt8(ascii: "a"):
+      // HPR
+      mutateActiveGrid { $0.moveCursor(rowDelta: 0, columnDelta: max(params.first ?? 1, 1)) }
+    case UInt8(ascii: "e"):
+      // VPR
+      mutateActiveGrid { $0.moveCursor(rowDelta: max(params.first ?? 1, 1), columnDelta: 0) }
     case UInt8(ascii: "H"), UInt8(ascii: "f"):
       let row = max((params.first ?? 1) - 1, 0)
       let column = max((params.dropFirst().first ?? 1) - 1, 0)
       mutateActiveGrid { $0.setCursor(row: row, column: column) }
+    case UInt8(ascii: "b"):
+      // REP: Linux's terminfo for xterm draws rules and bars with it.
+      if let lastPrinted {
+        mutateActiveGrid { grid in
+          for _ in 0..<min(max(params.first ?? 1, 1), grid.rows * grid.columns) { grid.put(lastPrinted) }
+        }
+      }
     case UInt8(ascii: "J"):
       mutateActiveGrid { $0.eraseDisplay(mode: params.first ?? 0) }
       // ED 2/3 clear the whole screen: any selection is stale.
@@ -437,8 +456,9 @@ public final class TerminalOutputParser {
   }
   
   private func appendPrintable(byte: UInt8) {
-    let scalar = UnicodeScalar(byte)
-    mutateActiveGrid { $0.put(Character(scalar)) }
+    let character = Character(UnicodeScalar(byte))
+    lastPrinted = character
+    mutateActiveGrid { $0.put(character) }
   }
   
   /// Incremental UTF-8 decoder. Multibyte sequences (>= 0x80) are buffered in
@@ -463,6 +483,7 @@ public final class TerminalOutputParser {
       if utf8Remaining == 0 {
         if let string = String(bytes: utf8Buffer, encoding: .utf8),
            let scalar = string.unicodeScalars.first {
+          lastPrinted = Character(scalar)
           mutateActiveGrid { $0.put(Character(scalar)) }
         }
         utf8Buffer = []
