@@ -55,7 +55,7 @@ struct FilesPanelView: View {
         "Delete \(deleteCandidates.count) items?",
         isPresented: $showsDeleteConfirm, message: "This cannot be undone.", systemImage: "trash", confirm: "Delete"
       ) { model.delete(deleteCandidates) }
-      #if os(iOS)
+      #if os(iOS) || os(Android)
       .fullScreenCover(item: $model.editedFile) { document in
         RemoteFileEditor(document: document) { model.editedFile = nil }
       }

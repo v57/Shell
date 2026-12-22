@@ -343,7 +343,7 @@ struct ContentView: View {
   /// query tab.
   private var databaseDetail: some View {
     Group {
-      #if os(iOS)
+      #if os(iOS) || os(Android)
       // Database's own stack on iPad: an item pushes its screen (a split view's
       // detail column has none). The iPhone's page is on a stack already.
       if idiom == .phone {
@@ -444,7 +444,7 @@ struct ContentView: View {
   /// Whether the Files panel takes the keyboard from the terminal under it: on iPhone and iPad, where the terminal
   /// would otherwise keep the on-screen keyboard up over the file list. The Mac keeps its focus as it was.
   private var filesTakeKeyboard: Bool {
-    #if os(iOS)
+    #if os(iOS) || os(Android)
     filesCoverTerminal
     #else
     false
@@ -576,7 +576,7 @@ struct ContentView: View {
         ToolbarSlot(priority: 1) { smartActionTools } menu: { smartActionMenu }
       }
       #endif
-      #if os(iOS)
+      #if os(iOS) || os(Android)
       // Actions: iPhone and iPad have no menu bar (⌘R) for the palette, which Settings alone showed.
       if flags.isEnabled(.actions) {
         ToolGroup(iconOnly: true) {

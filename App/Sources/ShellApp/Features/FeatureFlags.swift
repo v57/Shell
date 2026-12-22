@@ -35,7 +35,7 @@ enum FeatureID: String, CaseIterable, Identifiable {
   /// terminals (Sessions, Screen, History, Monitoring), Files panel or Smart
   /// Actions, so their toggles would do nothing there.
   static var available: [FeatureID] {
-    #if os(iOS)
+    #if os(iOS) || os(Android)
     allCases.filter { ![.sessions, .screen, .history, .smartActions, .monitoring, .files].contains($0) }
     #else
     allCases

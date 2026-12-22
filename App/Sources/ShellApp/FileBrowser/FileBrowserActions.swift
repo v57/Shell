@@ -40,7 +40,7 @@ import ShellIntegrations
       return
     }
     let path = Self.absolutePath(name, in: ctx)
-    #if os(iOS)
+    #if os(iOS) || os(Android)
       // `open` would start an app on the host's own screen (and fails when nobody is signed in there): the iPhone
       // and iPad edit the file themselves.
       await editFile(path, name: name, in: ctx)

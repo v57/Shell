@@ -60,7 +60,7 @@ struct DestinationSheet: View {
     TextField("Destination path", text: $text)
       .kitFont(.mono)
       .autocorrectionDisabled()
-      #if os(iOS)
+      #if os(iOS) || os(Android)
         .textInputAutocapitalization(.never)
       #endif
   }

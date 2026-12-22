@@ -372,7 +372,7 @@ private struct AddKeySheet: View {
       .kitFont(.mono)
       .lineLimit(3...6)
       .autocorrectionDisabled()
-      #if os(iOS)
+      #if os(iOS) || os(Android)
       .textInputAutocapitalization(.never)
       #endif
       .onChange(of: line) { _, newValue in

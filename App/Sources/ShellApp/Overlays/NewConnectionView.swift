@@ -40,7 +40,7 @@ struct NewConnectionView: View {
   /// The user a new connection starts with: this computer's own on a desktop, where it's usually the same on the
   /// server. iPhone and iPad run as `mobile`, never a server's user, so the field starts empty there.
   private static var suggestedUser: String {
-    #if os(iOS)
+    #if os(iOS) || os(Android)
       ""
     #else
       NSUserName()

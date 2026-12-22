@@ -130,7 +130,7 @@ struct DirectoryBrowserView: View {
       .kitEdgeBar(.top) {
         BreadcrumbBar(path: path, home: home ?? NSHomeDirectory(), canNavigateUp: canNavigateUp, onNavigateUp: onNavigateUp, onNavigateTo: onNavigateTo)
       }
-    #if !os(iOS)
+    #if !os(iOS) && !os(Android)
       .frame(minWidth: 480)
     #endif
     // On iPhone the panel is as wide as the screen: a 480 pt minimum cut the size column off at the right (S-011).

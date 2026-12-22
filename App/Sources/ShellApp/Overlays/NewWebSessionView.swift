@@ -61,7 +61,7 @@ struct NewWebSessionView: View {
   }
 
   private var urlField: some View {
-    #if os(iOS)
+    #if os(iOS) || os(Android)
     TextField("https://", text: $url).textContentType(.URL).textInputAutocapitalization(.never)
       .autocorrectionDisabled()
     #else

@@ -300,6 +300,8 @@ public struct TerminalScreenView: View {
             // (session open) — independent of any SwiftUI focus involvement.
             // A disabled terminal is a preview.
             if isEnabled { showKeyboard = true }
+            #elseif os(Android)
+            if isEnabled { AndroidKeyboard.show() }
             #endif
             resizeIfNeeded(to: size, safeArea: geo.safeAreaInsets)
           }
@@ -310,6 +312,9 @@ public struct TerminalScreenView: View {
           .onChange(of: isEnabled) { _, enabled in showKeyboard = enabled }
           // The keyboard follows the terminal's on-screen presence and taps, NOT
           // SwiftUI focus (#FocusState is not used on iOS — it fights the proxy).
+          #elseif os(Android)
+          .onDisappear { AndroidKeyboard.hide() }
+          .onChange(of: isEnabled) { _, enabled in enabled ? AndroidKeyboard.show() : AndroidKeyboard.hide() }
           #endif
           .onChange(of: size) { _, newSize in
             // The view's size, or the keyboard coming up or going down over it.
@@ -343,6 +348,10 @@ public struct TerminalScreenView: View {
         }
         // Measured over the reader's whole frame, which the keyboard doesn't change.
         .onKeyboardOverlap { keyboardOverlap = $0 }
+        #if os(Android)
+        // SwiftUI keeps the window's content above Android's keyboard, so the special keys are part of the view.
+        .modifier(TerminalKeyBarBelow(session: session, model: keys.bar, isShown: isEnabled))
+        #endif
         .transition(.opacity)
       }
     }
@@ -1158,6 +1167,10 @@ extension TerminalScreenView {
       /// Anchor binding: Cmd+K / typing snap back to the bottom after the
       /// content height changes (see ScrollModifier.snapToBottom).
       private var anchorLine: Binding<Int?> = .constant(nil)
+      #if os(Android)
+      /// The special-keys bar's latched modifiers go with the next key typed.
+      fileprivate let bar = TerminalKeyBarModel()
+      #endif
 
       func configured(session: TerminalSession, anchorLine: Binding<Int?>) -> Self {
         self.session = session
@@ -1167,7 +1180,14 @@ extension TerminalScreenView {
 
       func handle(_ press: KeyPress) -> KeyPress.Result {
         guard let session else { return .ignored }
+        #if os(Android)
+        // Back, which SwiftUI offers as an Escape without characters: it leaves the terminal, it isn't typed into it.
+        if press.key == .escape, press.characters.isEmpty { return .ignored }
+        let latched = press.phase == .up ? [] : bar.consumeLatched()
+        return InputModifier.handleKeyPress(press, session: session, anchorLine: anchorLine, latched: latched)
+        #else
         return InputModifier.handleKeyPress(press, session: session, anchorLine: anchorLine)
+        #endif
       }
     }
 
@@ -1215,19 +1235,20 @@ extension TerminalScreenView {
     }
 
     fileprivate static func handleKeyPress(
-      _ press: KeyPress, session: TerminalSession, anchorLine: Binding<Int?>
+      _ press: KeyPress, session: TerminalSession, anchorLine: Binding<Int?>, latched: TerminalModifierFlags = []
     ) -> KeyPress.Result {
       guard press.phase == .down || press.phase == .repeat else { return .ignored }
       // The key's letter in the Latin layout: ⌘K, ⌘C, ⌃C… in any input language.
       let latin = KitKeyboard.latin(press)
 
-      #if os(Linux) || os(Windows)
+      #if os(Linux) || os(Windows) || os(Android)
         // The PC's Ctrl arrives as ⌘: Ctrl+key goes to the program, copy and paste take Shift.
         guard
-          let flags = TerminalKeyMapper.pcModifiers(
+          let pressed = TerminalKeyMapper.pcModifiers(
             key: latin.first ?? press.key.character, modifierFlags: Self.nsFlags(from: press.modifiers),
             hasSelection: session.selectionStart != nil, windowsStyle: Self.windowsStyleKeys)
         else { return .ignored }
+        let flags = pressed.union(latched)
       #else
         let flags = Self.nsFlags(from: press.modifiers)
       #endif
@@ -1368,6 +1389,9 @@ extension TerminalScreenView {
           // Tap the grid -> raise the software keyboard (proxy is the only
           // UIKit first responder; @FocusState is avoided on iOS).
           keyboardOn = true
+          #elseif os(Android)
+          focused.wrappedValue = true
+          if dragStart == nil { AndroidKeyboard.show() }
           #else
           focused.wrappedValue = true
           #endif
@@ -1533,7 +1557,6 @@ extension TerminalScreenView {
 
 #if os(iOS)
 import UIKit
-import Observation
 
 // MARK: - iOS software-keyboard proxy
 //
@@ -1544,12 +1567,16 @@ import Observation
 // to type. These two types give the terminal a real text-input responder that
 // follows SwiftUI focus and forwards the keystrokes through the SAME
 // TerminalSession.handleKey(...) path the macOS keyboard uses.
+#endif
 
-// MARK: - iOS special-keys bar (compressed modifier / function / arrow keys)
+#if os(iOS) || os(Android)
+import Observation
+
+// MARK: - Special-keys bar (compressed modifier / function / arrow keys)
 //
 // The software keyboard has no Tab, Esc, arrow, function or modifier keys that
 // a terminal needs, so this bar is presented above it (as the keyboard's
-// inputAccessoryView). It compresses alt/ctrl/shift into LATCHING ONE-SHOT
+// inputAccessoryView; on Android it's the last row of the terminal's own view). It compresses alt/ctrl/shift into LATCHING ONE-SHOT
 // toggles: tap to latch one or more, then the NEXT key SENT — tapped on the bar
 // or typed on the system keyboard — carries them in its modifierFlags and then
 // clears every toggle. Tab/Esc are one-shot keys; the arrows and F1-F12 rows
@@ -1688,6 +1715,7 @@ private struct TerminalKeyBar: View {
   }
 }
 
+#if os(iOS)
 /// The bar's accessory view. The keyboard sizes an accessory by its intrinsic height: changing the frame of an
 /// installed one leaves a row revealed later behind the keyboard.
 private final class TerminalKeyBarContainer: UIView {
@@ -1729,6 +1757,8 @@ private final class TerminalKeyBarContainer: UIView {
   }
 }
 
+#endif
+
 /// A key of the bar, drawn as the kit's `Keycap` (a raised cap with a bottom edge that a press sinks into) at a size a
 /// thumb can hit. `isOn`, for a latched modifier or an open row, fills it with the accent.
 private struct TerminalKeyStyle: ButtonStyle {
@@ -1766,6 +1796,34 @@ private struct TerminalKeyStyle: ButtonStyle {
   }
 }
 
+#endif
+
+#if os(Android)
+/// The special-keys bar under the terminal, above the on-screen keyboard while that's up.
+private struct TerminalKeyBarBelow: ViewModifier {
+  let session: TerminalSession
+  let model: TerminalKeyBarModel
+  /// Not under a preview or a terminal something covers.
+  let isShown: Bool
+
+  func body(content: Content) -> some View {
+    VStack(spacing: 0) {
+      content
+      if isShown {
+        TerminalKeyBar(
+          model: model,
+          inject: { characters, charactersIgnoringModifiers, keyCode, modifierFlags in
+            session.handleKey(
+              characters: characters, charactersIgnoringModifiers: charactersIgnoringModifiers, keyCode: keyCode,
+              modifierFlags: modifierFlags)
+          }, onHeightChange: { _ in })
+      }
+    }
+  }
+}
+#endif
+
+#if os(iOS)
 /// The terminal's invisible software-keyboard proxy. A real UITextView (rather
 /// than a bare UIView conforming to UIKeyInput) because UIKit reliably summons
 /// the on-screen keyboard for a UITextView first responder; a plain UIKeyInput
