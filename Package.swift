@@ -106,7 +106,7 @@ let package = Package(
     ]
 )
 
-#if os(Windows) || os(Linux)
+#if os(Windows) || os(Linux) || V57_ANDROID
 // Off Apple platforms CryptoKit and os are v57/SwiftUI's stand-ins, Database's Libssh2 is libssh2 built from source
 // (module CLibssh2, as on Apple platforms), and Foundation's extras come from SwiftUIPortability.
 package.dependencies += [v57("SwiftUI")]

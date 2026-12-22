@@ -60,7 +60,7 @@ for target in package.targets where target.name == "ShellApp" {
 }
 #endif
 
-#if os(Windows) || os(Linux)
+#if os(Windows) || os(Linux) || V57_ANDROID
 // Off Apple platforms SwiftUI and the frameworks the app imports (SwiftData, Charts, SQLite3, CryptoKit) are
 // v57/SwiftUI's stand-ins. Only here: on Apple platforms the app uses Apple's, and v57/SwiftUI (with its swift-syntax)
 // stays out of the package graph Xcode resolves.
@@ -98,5 +98,13 @@ package.targets.append(
     name: "Shell", dependencies: ["ShellApp", .product(name: "SwiftUI", package: "SwiftUI")],
     swiftSettings: appSettings))
 package.products.append(.executable(name: "Shell", targets: ["Shell"]))
+#elseif V57_ANDROID
+// On Android the app is a shared library the Kotlin host loads (SwiftUI's Android/scripts/build-app --package-path
+// <this folder> --product ShellAndroid).
+package.targets.append(
+  .target(
+    name: "Shell", dependencies: ["ShellApp", .product(name: "SwiftUI", package: "SwiftUI")],
+    swiftSettings: appSettings))
+package.products.append(.library(name: "ShellAndroid", type: .dynamic, targets: ["Shell"]))
 #endif
 #endif
