@@ -695,14 +695,14 @@ struct TerminalGrid {
       } else if i < wrappedSeq.count && wrappedSeq[i] {
         current.append(contentsOf: row)
       } else {
-        lines.append(trimmedLine(current))
+        lines.append(Self.trimmed(current[...]))
         lineStarts.append(currentStart)
         currentStart = i
         current = row
       }
     }
     if currentStart != -1 {
-      lines.append(trimmedLine(current))
+      lines.append(Self.trimmed(current[...]))
       lineStarts.append(currentStart)
     }
 
@@ -776,13 +776,7 @@ struct TerminalGrid {
     var newScrollbackWrapped = Array(newWrapped[0..<gridStart])
     // Counted before the limit trim below: trimmed lines still happened.
     let newScrolledLineCount = droppedLines + Self.lineStarts(in: newScrollbackWrapped[...])
-    for i in 0..<newScrollback.count {
-      var row = newScrollback[i]
-      while let last = row.last, last.isBlank, last.background == .clear {
-        row.removeLast()
-      }
-      newScrollback[i] = row
-    }
+    for i in newScrollback.indices { newScrollback[i] = Self.trimmed(newScrollback[i][...]) }
     if newScrollback.count > Self.scrollbackLimit {
       let overflow = newScrollback.count - Self.scrollbackLimit
       newScrollback.removeFirst(overflow)
@@ -883,29 +877,21 @@ struct TerminalGrid {
     if line.isEmpty {
       return [[]]
     }
-    var out: [[TerminalCell]] = []
-    var row: [TerminalCell] = []
-    for cell in line {
-      if row.count == width {
-        out.append(row)
-        row = []
-      }
-      row.append(cell)
-    }
-    out.append(row)
-    return out
+    if line.count <= width { return [line] }
+    return stride(from: 0, to: line.count, by: width).map { Array(line[$0..<min($0 + width, line.count)]) }
   }
 
   /// Strips trailing blank cells that carry no background (the padding the
   /// grid stores to fill a full-width row). A logical line's real content ends
   /// at its last non-blank (or BCE) cell; the padding must not be re-wrapped
   /// or it becomes phantom continuation rows.
-  private func trimmedLine(_ cells: [TerminalCell]) -> [TerminalCell] {
-    var out = cells
-    while let last = out.last, last.isBlank, last.background == .clear {
-      out.removeLast()
-    }
-    return out
+  ///
+  /// Copied at its length: an array cut down with `removeLast` keeps the room of the whole row, many times what a short
+  /// line needs, in every line of the scrollback.
+  private static func trimmed(_ cells: ArraySlice<TerminalCell>) -> [TerminalCell] {
+    var end = cells.endIndex
+    while end > cells.startIndex, cells[end - 1].isBlank, cells[end - 1].background == .clear { end -= 1 }
+    return Array(cells[cells.startIndex..<end])
   }
   
   mutating func reset() {
@@ -1156,27 +1142,27 @@ struct TerminalGrid {
       case 27:
         currentAttributes.inverse = false
       case 30...37:
-        currentAttributes.foreground = .ansi(code - 30)
+        currentAttributes.foreground = .ansi(UInt8(code - 30))
       case 39:
         currentAttributes.foreground = .default
       case 40...47:
-        currentAttributes.background = .ansi(code - 40)
+        currentAttributes.background = .ansi(UInt8(code - 40))
       case 49:
         currentAttributes.background = .clear
       case 90...97:
-        currentAttributes.foreground = .ansi(code - 90 + 8)
+        currentAttributes.foreground = .ansi(UInt8(code - 90 + 8))
       case 100...107:
-        currentAttributes.background = .ansi(code - 100 + 8)
+        currentAttributes.background = .ansi(UInt8(code - 100 + 8))
       case 38, 48:
         let isForeground = code == 38
         if index + 1 < codes.count {
           switch codes[index + 1] {
           case 5 where index + 2 < codes.count:
-            let colorIndex = codes[index + 2]
+            let color = UInt8(exactly: codes[index + 2]).map(TerminalColor.ansi) ?? .default
             if isForeground {
-              currentAttributes.foreground = .ansi(colorIndex)
+              currentAttributes.foreground = color
             } else {
-              currentAttributes.background = .ansi(colorIndex)
+              currentAttributes.background = color
             }
             index += 2
           case 2 where index + 4 < codes.count:
@@ -1393,11 +1379,7 @@ struct TerminalGrid {
   /// blanks that carry no background (BCE rows keep their colored blanks
   /// so fills don't leave gaps when redrawn).
   private mutating func pushScrollbackRow() {
-    var row = Array(cells[0..<columns])
-    while let last = row.last, last.isBlank, last.background == .clear {
-      row.removeLast()
-    }
-    scrollback.append(row)
+    scrollback.append(Self.trimmed(cells[0..<columns]))
     // The row keeps its wrapped flag with it as it moves off-screen.
     scrollbackWrapped.append(rowWrapped[0])
     if !rowWrapped[0] { scrolledLineCount += 1 }

@@ -527,11 +527,19 @@ public struct TerminalFontMetrics {
   public var cellKern: CGFloat
 }
 
-public enum TerminalColor: Equatable {
+/// Four bytes: every cell of a long scrollback has two.
+public enum TerminalColor: Hashable, Sendable {
   case clear
   case `default`
-  case rgb(red: CGFloat, green: CGFloat, blue: CGFloat)
-  case ansi(Int)
+  case rgb(UInt8, UInt8, UInt8)
+  /// An xterm-256color palette index
+  case ansi(UInt8)
+
+  /// A color of 0...1 components.
+  public static func rgb(red: CGFloat, green: CGFloat, blue: CGFloat) -> TerminalColor {
+    func byte(_ component: CGFloat) -> UInt8 { UInt8((min(max(component, 0), 1) * 255).rounded()) }
+    return .rgb(byte(red), byte(green), byte(blue))
+  }
   
   public static let defaultForeground = TerminalColor.default
   
@@ -542,9 +550,9 @@ public enum TerminalColor: Equatable {
     case .default:
       return nil
     case .rgb(let red, let green, let blue):
-      return Color(red: red, green: green, blue: blue)
+      return Color(red: CGFloat(red) / 255, green: CGFloat(green) / 255, blue: CGFloat(blue) / 255)
     case .ansi(let index):
-      return TerminalColor.color(forAnsiIndex: index)
+      return TerminalColor.color(forAnsiIndex: Int(index))
     }
   }
 
@@ -623,8 +631,9 @@ public enum TerminalColor: Equatable {
   public func colorComponents(in scheme: ColorScheme = .dark) -> (r: CGFloat, g: CGFloat, b: CGFloat)? {
     switch self {
     case .rgb(let red, let green, let blue):
-      return (red, green, blue)
-    case .ansi(let index):
+      return (CGFloat(red) / 255, CGFloat(green) / 255, CGFloat(blue) / 255)
+    case .ansi(let value):
+      let index = Int(value)
       switch index {
       case 0..<16: return (scheme == .dark ? Self.palette16DarkComponents : Self.palette16LightComponents)[index]
       case 16..<232: return Self.colorCubeComponents[index - 16]
@@ -636,8 +645,6 @@ public enum TerminalColor: Equatable {
     }
   }
 }
-
-extension TerminalColor: Hashable {}   // synthesized; CGFloat components are Hashable
 
 extension Color {
   /// A color that follows the appearance: `light` in light mode, `dark` in dark mode (sRGB hex, 0xRRGGBB).

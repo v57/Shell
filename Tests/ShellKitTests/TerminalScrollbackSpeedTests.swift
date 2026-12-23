@@ -48,4 +48,17 @@ struct TerminalScrollbackSpeedTests {
     #expect(last == "\(lines - 23)")
     #expect(s.scrolledLineCount == lines - 23)
   }
+
+  /// A line in the scrollback takes the room of its text, not of a whole row, also after a resize.
+  @Test func scrollbackLinesTakeOnlyTheirText() {
+    #expect(MemoryLayout<TerminalCell>.stride <= 32)
+    let parser = TerminalOutputParser(sendResponse: { _ in })
+    parser.resize(columns: 200, rows: 24)
+    parser.consume(output(lines: 1_000))
+    #expect(parser.snapshot().scrollback.allSatisfy { $0.capacity < 16 })
+    parser.resize(columns: 120, rows: 24)
+    let s = parser.snapshot()
+    #expect(s.scrollback.count == 977 && s.scrollback.allSatisfy { $0.capacity < 16 })
+    #expect(String(s.scrollback[0].map(\.character)) == "1")
+  }
 }

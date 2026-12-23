@@ -808,15 +808,13 @@ public struct TerminalScreenView: View {
   /// (spacing 0, so piece k starts at column k * cellWidth); clipped cells
   /// overflow their frame rightward and are cut at the cell edge
   /// (Terminal.app behavior).
-  @ViewBuilder
+  ///
+  /// Always the one stack: a line that is an `if` at its top makes a lazy stack build every line to know how many views
+  /// there are, and a long scrollback took hundreds of megabytes.
   private func lineView(_ pieces: [LinePiece]) -> some View {
-    if pieces.count == 1 {
-      pieceView(pieces[0])
-    } else {
-      HStack(alignment: .top, spacing: 0) {
-        ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
-          pieceView(piece)
-        }
+    HStack(alignment: .top, spacing: 0) {
+      ForEach(Array(pieces.enumerated()), id: \.offset) { _, piece in
+        pieceView(piece)
       }
     }
   }
