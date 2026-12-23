@@ -15,7 +15,11 @@ public struct SSHConfig: Identifiable, Codable, Hashable {
     public var label: String {
       switch self {
       case .keychainKey:
+        #if canImport(Security)
         return "SSH Key (Keychain)"
+        #else
+        return "SSH Key"
+        #endif
       case .password:
         return "Password"
       }
