@@ -58,7 +58,8 @@ public enum LocalDirectoryLister {
     return FileRow(
       name: entry.lastPathComponent,
       isDirectory: isDirectory,
-      size: values.fileSize.map(Int64.init),
+      // Off Apple a folder has one too, that of its entry.
+      size: isDirectory ? nil : values.fileSize.map(Int64.init),
       modified: values.contentModificationDate,
       // The raw `ls -la` mode string (e.g. `-rw-r--r--`) is a shell-string
       // artifact the local fast path does not produce; `FileRow.permissions`
