@@ -1,3 +1,4 @@
+#if !os(Android)  // No local terminals there.
 import Foundation
 import Testing
 @testable import ShellKit
@@ -183,3 +184,4 @@ private final class StartSizeStubTransport: TerminalTransport {
   func resize(columns: Int, rows: Int) { onResize?() }
   func close() {}
 }
+#endif

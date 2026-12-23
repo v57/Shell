@@ -1,3 +1,4 @@
+#if !os(Android)  // No local terminals there.
 #if os(macOS)
 import Foundation
 import Testing
@@ -55,4 +56,5 @@ struct SessionToolTests {
             == folder.resolvingSymlinksInPath().path)
   }
 }
+#endif
 #endif

@@ -58,12 +58,14 @@ struct TerminalGridWrapTests {
     #expect(rowText(after, 3) == rowText(before, 3))
   }
 
+  #if !os(Android)  // No local terminals there.
   @Test func sessionTransportStartsAtTheGivenSize() {
     let size = TerminalGridSize(rows: 18, columns: 65)
     let transport = LocalPTYTransport(executable: "/usr/bin/true", argv: ["true"], startSize: size)
     #expect(transport.initialGridSize == size)
     #expect(LocalPTYTransport(executable: "/usr/bin/true", argv: ["true"]).initialGridSize == LocalPTYTransport.spawnSize)
   }
+  #endif
 
   @Test func resizeNarrowingAgainWrapsTheLine() {
     let p = parser()

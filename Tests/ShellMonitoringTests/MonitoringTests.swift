@@ -1,3 +1,4 @@
+#if !os(Android)  // Android tells an app nothing about the whole device: no monitor there.
 import Testing
 import Foundation
 @testable import ShellMonitoring
@@ -98,3 +99,4 @@ struct MonitoringTests {
   }
 
 }
+#endif
