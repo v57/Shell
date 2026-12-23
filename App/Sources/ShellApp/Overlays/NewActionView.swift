@@ -191,6 +191,10 @@ struct NewActionView: View {
       ) {
         TextEditor(text: $commands)
           .kitFont(.mono)
+          .autocorrectionDisabled()
+          #if os(iOS) || os(Android)
+          .textInputAutocapitalization(.never)
+          #endif
           .scrollContentBackground(.hidden)
           .frame(minHeight: 140)
           .padding(6)

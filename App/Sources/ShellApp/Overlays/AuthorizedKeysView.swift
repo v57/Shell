@@ -87,19 +87,22 @@ struct AuthorizedKeysView: View {
     .vaultProfileRequests(profiles)
   }
 
+  /// Whether the vault syncs a saved key through iCloud, or keeps it on this device.
+  private var syncs: Bool { VaultICloud.isSupported }
+
   @ViewBuilder
   private func menu(for entry: AuthorizedKeysManager.KeyEntry) -> some View {
     switch entry.source {
     case .icloud, .custom:
-      Button("Remove from iCloud", systemImage: "icloud.slash") {
+      Button(syncs ? "Remove from iCloud" : "Remove from Vault", systemImage: syncs ? "icloud.slash" : "minus.circle") {
         forget(entry)
       }
-      .kitMenuPreview("Stops syncing this key through iCloud.")
+      .kitMenuPreview(syncs ? "Stops syncing this key through iCloud." : "Forgets this key for your other machines.")
     case .file:
-      Button("Save to iCloud", systemImage: "icloud.and.arrow.up") {
+      Button(syncs ? "Save to iCloud" : "Save in Vault", systemImage: syncs ? "icloud.and.arrow.up" : "tray.and.arrow.down") {
         saveToICloud(entry)
       }
-      .kitMenuPreview("Syncs this key through iCloud.")
+      .kitMenuPreview(syncs ? "Syncs this key through iCloud." : "Keeps this key to add it on your other machines.")
     case .device:
       EmptyView()
     }
@@ -299,7 +302,7 @@ private struct KeyRow: View {
   private var symbol: String {
     switch entry.source {
     case .device: return "macbook"
-    case .icloud: return "icloud"
+    case .icloud: return VaultICloud.isSupported ? "icloud" : "laptopcomputer"
     case .custom: return "key"
     case .file: return "doc.text"
     }
@@ -308,8 +311,8 @@ private struct KeyRow: View {
   private var sourceHelp: String {
     switch entry.source {
     case .device: return String(localized: "This device")
-    case .icloud: return String(localized: "Another device, from iCloud")
-    case .custom: return String(localized: "Added by hand, saved in iCloud")
+    case .icloud: return VaultICloud.isSupported ? String(localized: "Another device, from iCloud") : String(localized: "Another device")
+    case .custom: return VaultICloud.isSupported ? String(localized: "Added by hand, saved in iCloud") : String(localized: "Added by hand, saved in Vault")
     case .file: return String(localized: "Only in authorized_keys")
     }
   }
@@ -346,8 +349,11 @@ private struct AddKeySheet: View {
         FormRow(
           "Name", help: "Optional", systemImage: "character.cursor.ibeam", hue: .indigo,
           field: TextField("Name (optional)", text: $name))
-        FormRow("Save to iCloud", help: "For other machines", systemImage: "icloud", hue: .blue) {
-          Toggle("Save to iCloud for other machines", isOn: $saveToICloud)
+        FormRow(
+          VaultICloud.isSupported ? "Save to iCloud" : "Save in Vault", help: "For other machines",
+          systemImage: VaultICloud.isSupported ? "icloud" : "tray.and.arrow.down", hue: .blue
+        ) {
+          Toggle(VaultICloud.isSupported ? "Save to iCloud for other machines" : "Save in Vault for other machines", isOn: $saveToICloud)
             .labelsHidden()
             .toggleStyle(.kitSwitch)
         }

@@ -82,8 +82,8 @@ struct NewConnectionView: View {
           FormRow("Password", systemImage: "ellipsis.rectangle", hue: .indigo,
                   field: SecureField(editing?.authMethod == .password ? "Unchanged" : "Password", text: $password)
                     .textContentType(.password))
-          FormRow("Save in Keychain", systemImage: "lock", hue: .indigo) {
-            Toggle("Save in Keychain", isOn: $savePassword).toggleStyle(.kitSwitch).kitLabelsHidden()
+          FormRow(PasswordStorage.saveTitle, systemImage: "lock", hue: .indigo) {
+            Toggle(PasswordStorage.saveTitle, isOn: $savePassword).toggleStyle(.kitSwitch).kitLabelsHidden()
           }
         }
       }

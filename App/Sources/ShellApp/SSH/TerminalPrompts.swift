@@ -83,8 +83,8 @@ private struct PasswordPromptSheet: View {
         FormRow(
           "Password", systemImage: "ellipsis.rectangle", hue: .blue,
           field: SecureField("Password", text: $password).textContentType(.password).onSubmit(submit))
-        FormRow("Save in Keychain", systemImage: "key", hue: .blue) {
-          Toggle("Save in Keychain", isOn: $save).toggleStyle(.kitSwitch).kitLabelsHidden()
+        FormRow(PasswordStorage.saveTitle, systemImage: "key", hue: .blue) {
+          Toggle(PasswordStorage.saveTitle, isOn: $save).toggleStyle(.kitSwitch).kitLabelsHidden()
         }
       }
     } footer: {
@@ -105,5 +105,16 @@ private struct PasswordPromptSheet: View {
     answered = true
     prompt.respond(password, save)
     dismiss()
+  }
+}
+
+/// Where a saved password goes, as the user knows it.
+enum PasswordStorage {
+  static var saveTitle: LocalizedStringKey {
+    #if canImport(Security)
+      "Save in Keychain"
+    #else
+      "Save Password"
+    #endif
   }
 }

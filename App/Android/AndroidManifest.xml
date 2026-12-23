@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Shell needs of Android beyond the app every v57 app is (v57/SwiftUI's Android/demo). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Web sessions are pages at 127.0.0.1, through SSH. -->
+    <application android:networkSecurityConfig="@xml/local_pages" />
+</manifest>
