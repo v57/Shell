@@ -58,6 +58,15 @@ final class TerminalOutputReveal {
     /// End of the hidden tail (the single-span end).
     var to: Int { spans.last?.upperBound ?? 0 }
 
+    /// Whether `column` renders its cell already.
+    func isShown(_ column: Int) -> Bool {
+      for span in spans {
+        if column < span.lowerBound { return true }
+        if span.contains(column) { return false }
+      }
+      return true
+    }
+
     /// Columns still hidden.
     var hiddenCount: Int { spans.reduce(0) { $0 + $1.count } }
   }
@@ -87,12 +96,7 @@ final class TerminalOutputReveal {
   /// showing the old cell while the line's changed middle types out). Lines
   /// with no pending entry are fully shown.
   func isShown(line: Int, column: Int) -> Bool {
-    guard let p = pending[line] else { return true }
-    for span in p.spans {
-      if column < span.lowerBound { return true }
-      if span.contains(column) { return false }
-    }
-    return true
+    pending[line]?.isShown(column) ?? true
   }
 
   /// The cell a not-yet-typed column renders in place of `shown`'s: what was

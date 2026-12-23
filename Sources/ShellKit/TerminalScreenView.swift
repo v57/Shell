@@ -314,7 +314,11 @@ public struct TerminalScreenView: View {
           // SwiftUI focus (#FocusState is not used on iOS — it fights the proxy).
           #elseif os(Android)
           .onDisappear { AndroidKeyboard.hide() }
-          .onChange(of: isEnabled) { _, enabled in enabled ? AndroidKeyboard.show() : AndroidKeyboard.hide() }
+          // A disabled view gives up its focus, without which there's no keyboard to show.
+          .onChange(of: isEnabled) { _, enabled in
+            focused = enabled
+            if enabled { AndroidKeyboard.show() } else { AndroidKeyboard.hide() }
+          }
           #endif
           .onChange(of: size) { _, newSize in
             // The view's size, or the keyboard coming up or going down over it.
@@ -406,13 +410,13 @@ public struct TerminalScreenView: View {
           // Each line is built again only when what it draws changed: new
           // output usually changes a line or two, and building every line's
           // runs and text on each snapshot was most of an update's time.
-          TerminalLineRow(
-            key: lineKey(
-              snapshot: snapshot, line: line, atBottom: paintsCursor, selectionStart: selectionStart,
-              selectionEnd: selectionEnd)
-          ) {
+          let key = lineKey(
+            snapshot: snapshot, line: line, atBottom: paintsCursor, selectionStart: selectionStart,
+            selectionEnd: selectionEnd)
+          TerminalLineRow(key: key) {
             lineView(
               linePieces(
+                key: key,
                 snapshot: snapshot,
                 line: line,
                 atBottom: paintsCursor,
@@ -666,6 +670,7 @@ public struct TerminalScreenView: View {
   /// terminalCellRuns(); within a run, consecutive clusters whose
   /// (font size, tracking) pair matches merge into one `.text` piece.
   private func linePieces(
+    key: TerminalLineKey,
     snapshot: TerminalSnapshot,
     line: Int,
     atBottom: Bool,
@@ -675,10 +680,20 @@ public struct TerminalScreenView: View {
     let terminalBackground = TerminalPalette.windowBackground
     let screenRow = line - (snapshot.totalLines - snapshot.rows)
     // Columns not typed out yet keep their old text (TerminalOutputReveal);
-    // with animations off everything shows at once.
-    let replacement: (Int) -> TerminalCell? = animationsEnabled
-      ? { [reveal] column in reveal.replacedCell(line: line, column: column) }
-      : { _ in nil }
+    // with animations off everything shows at once. From the key, not from
+    // the reveal itself: a line that read that would be built again on every
+    // frame another line types, and look its state up for every cell.
+    let replacement: (Int) -> TerminalCell? = if let pending = key.pending {
+      { column in
+        guard !pending.isShown(column) else { return nil }
+        guard let cells = key.replaced, column < cells.count else { return .space }
+        return cells[column]
+      }
+    } else {
+      { _ in nil }
+    }
+    // Read once: from the environment, each reading is a lookup.
+    let (fontSize, backgroundsDisabled, colorScheme) = (key.fontSize, key.backgroundsDisabled, key.scheme)
     var pieces: [LinePiece] = []
 
     for run in terminalCellRuns(
@@ -1120,7 +1135,10 @@ extension TerminalScreenView {
     static func followIfAtBottom(wasAtBottomOf previousTotalLines: Int, rows previousRows: Int? = nil, scrolledToEnd: Bool, session: TerminalSession, anchorLine: Binding<Int?>) {
       let snapshot = session.snapshot
       let anchor = anchorLine.wrappedValue ?? 0
-      guard scrolledToEnd || anchor + max(snapshot.rows, previousRows ?? 0) >= previousTotalLines else { return }
+      // The grid's new height moves its first row off the viewport's top, and the line above, showing in part, becomes
+      // the anchor before the rows change: within that line of the bottom is still the bottom.
+      let slack = previousRows == nil ? 0 : 1
+      guard scrolledToEnd || anchor + max(snapshot.rows, previousRows ?? 0) + slack >= previousTotalLines else { return }
       anchorLine.wrappedValue = max(0, snapshot.totalLines - snapshot.rows)
     }
 
