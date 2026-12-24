@@ -98,9 +98,24 @@ private struct SystemWebView: View {
   let web: WebSession
   let url: URL
   @State private var page = PlatformWebPage()
+  @Environment(\.openURL) private var openURL
 
   var body: some View {
     PlatformWebView(page)
+      .overlay {
+        // The page didn't load, or the device refuses the app a web view (some Android tablets do, to apps that don't
+        // come from a store): the browser reaches the address too, a tunneled one for as long as the session is open.
+        if let error = page.errorMessage {
+          EmptyState(systemImage: "globe", title: "Couldn't Open the Page", message: "\(error)", status: .failed(error)) {
+            Button("Try Again", systemImage: "arrow.clockwise") { page.load(url) }
+              .buttonStyle(.kit)
+            Button("Open in Browser", systemImage: "safari") { openURL(url) }
+              .buttonStyle(.kit)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          .background(.kitWindow)
+        }
+      }
       .onAppear { loadIfNeeded() }
       .onChange(of: url) { _, _ in loadIfNeeded() }
       .onChange(of: page.title) { _, title in
