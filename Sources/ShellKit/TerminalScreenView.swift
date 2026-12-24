@@ -1693,6 +1693,7 @@ private struct TerminalKeyBar: View {
       Button("Function Keys") { model.showFunction.toggle() }
         .labelStyle(.titleOnly)
         .buttonStyle(TerminalKeyStyle(isOn: model.showFunction, title: "Fn"))
+        .accessibilityLabel("Function Keys")
     }
   }
 
