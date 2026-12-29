@@ -51,20 +51,25 @@ struct ContentView: View {
   @Environment(\.kitIdiom) private var idiom
 
   /// Whether anything animates right now: the Animations feature, motion, AND
-  /// the window appearing active. Feeds the terminal and the detail transition
-  /// (the sidebar's motion is the kit's own).
+  /// the window appearing active. Feeds the terminal (the sidebar's motion and
+  /// the page change are the kit's own).
   private var animates: Bool {
     flags.isEnabled(.animations) && !reduceMotion && appearsActive
   }
 
-  /// How a detail page enters and leaves when the selection changes: the new
-  /// page fades in from slightly smaller, the old one fades out. Inert while
-  /// Animations is off (nothing animates the swap).
-  private var detailTransition: AnyTransition {
-    .asymmetric(
-      insertion: .opacity.combined(with: .scale(scale: 0.98)),
-      removal: .opacity
-    )
+  /// The page the detail column shows, for the kit's page change: a session, a
+  /// note, a file. Database's interface is one page, which changes its own.
+  private var detailPage: AnyHashable {
+    if showsDatabase { return "database" }
+    switch model.selection {
+    case .session(let id) where model.session(id) != nil && !model.isDetached(id): return id
+    case .note(let id) where model.note(id) != nil && !model.isDetached(id): return id
+    case .history(let id) where model.historySession(id) != nil && !model.isDetached(id): return id
+    #if os(macOS)
+    case .openedFile(let id) where model.openedFile(id) != nil && !model.isDetached(id): return id
+    #endif
+    default: return "none"
+    }
   }
 
   /// The sidebar and the page of its selection: on iPhone one stack with the list
@@ -87,6 +92,7 @@ struct ContentView: View {
       } detail: {
         detailColumn
       }
+      .kitPageHue(pageTitle.hue)
     }
   }
 
@@ -108,18 +114,17 @@ struct ContentView: View {
     // A STABLE root for the detail column: `NavigationSplitView` swaps a
     // new root view in without animation, so switching between kinds of
     // page (a terminal → a note) changes branches INSIDE this container,
-    // where the pages' `detailTransition` cross-fades them.
+    // where the kit moves from one page to the next (at once while
+    // Animations is off).
     ZStack {
       detailPane
+        .kitPageChange(detailPage, isAnimated: flags.isEnabled(.animations))
     }
     // The kit's window ground under every page (and its empty state): the
     // split view's own is black on iPhone and iPad in dark mode.
     .background { Rectangle().fill(.kitWindow).ignoresSafeArea() }
-    // Switching pages cross-fades the outgoing page into the incoming
-    // one (each page carries `detailTransition`).
-    .animation(animates ? .kit : nil, value: model.selection)
     // The kit's toolbar, on the column rather than on each page, so it
-    // stays put while the pages cross-fade under it: the page's title and
+    // stays put while the pages change under it: the page's title and
     // its tools, compacting to icons and then into "…" as room runs out.
     // Database's pages bring their own (the table's title, its filters,
     // modes and inspector), so the column's steps aside for them.
@@ -289,7 +294,6 @@ struct ContentView: View {
       if let note = model.note(id), !model.isDetached(id) {
         NoteEditorView(noteID: note.id)
           .id(note.id)
-          .transition(detailTransition)
       } else {
         noSelection
       }
@@ -304,7 +308,6 @@ struct ContentView: View {
       if let file = model.openedFile(id), !model.isDetached(id) {
         OpenFilePane(file: file)
           .id(file.id)
-          .transition(detailTransition)
       } else {
         noSelection
       }
@@ -355,7 +358,6 @@ struct ContentView: View {
       DetailView(window: model.databaseWindow)
       #endif
     }
-    .transition(detailTransition)
   }
 
   /// The detail pane for a live session: a `.web` session renders its page,
@@ -375,7 +377,6 @@ struct ContentView: View {
         let effectiveURLText = webURLText(web)
         WebSessionDetailView(web: web, tunnel: tunnel)
           .id(session.id)
-          .transition(detailTransition)
           .onChange(of: effectiveURLText) { oldText, newText in
             // Keep the field on the effective URL (an ssh-owned page's bar
             // follows the tunnel's local URL as it comes up), unless the user
@@ -401,7 +402,6 @@ struct ContentView: View {
         // An action run nobody types into: run blocks (ActionRunsView.swift).
         ActionRunsView(session: session, showsTerminal: $actionShowsTerminal)
           .id(session.id)
-          .transition(detailTransition)
       } else {
         VStack(spacing: 0) {
           #if os(macOS)
@@ -417,7 +417,6 @@ struct ContentView: View {
             TerminalView(session: session)
               .terminalPrompts(session)
               .id(session.id)
-              .transition(detailTransition)
               .terminalFileDrop(session)
               .allowsHitTesting(!filesCoverTerminal)
               // A file open in the editor over it takes the keyboard (iPhone and iPad), and the Files panel over it
@@ -747,7 +746,6 @@ struct ContentView: View {
   private func historyDetail(_ historySession: HistorySession) -> some View {
     HistorySessionView(session: historySession)
       .id(historySession.id)
-      .transition(detailTransition)
   }
 
   /// Shown when nothing presentable is selected: nothing at all, a saved row
@@ -757,7 +755,6 @@ struct ContentView: View {
     EmptyState(
       systemImage: "terminal", title: "No Terminal Selected",
       message: "Choose a terminal in the sidebar or create a new one.")
-    .transition(detailTransition)
   }
 
   /// Terminal | Files view toggle: a single button whose icon flips between
