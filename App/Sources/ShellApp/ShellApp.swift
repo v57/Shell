@@ -46,6 +46,7 @@ public struct ShellApp: App {
       ReviewRecording.prepare()
     } else {
       Vault.shared.startSync()
+      VaultInterface.follow()
     }
   }
 
