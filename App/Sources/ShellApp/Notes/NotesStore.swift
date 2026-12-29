@@ -1,3 +1,4 @@
+import ComponentKit
 import Foundation
 import Observation
 import VaultKit
@@ -137,6 +138,7 @@ final class NotesStore {
   func setEncrypted(_ encrypted: Bool, for id: UUID) {
     save(id)
     guard var note = records[id], note.encrypted != encrypted else { return }
+    KitSound.play(encrypted ? .lock : .unlock)
     note.encrypted = encrypted
     vault.save(note)
     reload()

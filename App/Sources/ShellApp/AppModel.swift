@@ -234,6 +234,8 @@ final class AppModel {
   /// and kind-agnostic). Written when a session is created, removed on
   /// removal — every session in `sessions` has an entry.
   private var sessionKinds: [UUID: ConnectionKind] = [:]
+  /// Connections whose outcome has been heard.
+  @ObservationIgnored private var saidConnections: Set<UUID> = []
   private var sessionCommands: [UUID: [SubmittedCommand]] = [:]
   private var localHistoryDrafts: [UUID: LocalHistoryDraft] = [:]
   private var selectionBeforeHistory: Selection?
@@ -871,6 +873,7 @@ final class AppModel {
     registerCapture(for: session, archiveLocally: false)
     sessions.append(session)
     selection = .session(session.id)
+    sayConnection(of: session)
     #if os(macOS) || os(Windows) || os(Linux)
     // Kick a remote scan on connect. The just-created session isn't
     // `.connected` yet, so it's skipped this pass; every already-connected
@@ -2119,6 +2122,27 @@ final class AppModel {
     let localIDs = sessions.filter { kind(of: $0) == .local }.map(\.id)
     for id in localIDs { archiveLocalSession(id) }
     history.flush()
+  }
+
+  /// Says once how a connection the user asked for turned out; a link that drops and is dialed again stays quiet.
+  private func sayConnection(of session: TerminalSession) {
+    let state = withObservationTracking {
+      session.connectionState
+    } onChange: { [weak self, weak session] in
+      Task { @MainActor in
+        if let self, let session { self.sayConnection(of: session) }
+      }
+    }
+    switch state {
+    case .connected: finishSaying(.connect, of: session)
+    case .failed: finishSaying(.failure, of: session)
+    default: break
+    }
+  }
+
+  private func finishSaying(_ sound: KitSoundEvent, of session: TerminalSession) {
+    guard saidConnections.insert(session.id).inserted else { return }
+    KitSound.play(sound)
   }
 
   private func registerCapture(for session: TerminalSession, archiveLocally: Bool) {
