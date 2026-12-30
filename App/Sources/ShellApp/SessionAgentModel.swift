@@ -47,7 +47,7 @@ final class SessionAgentModel {
     isInstallingTool = true
     toolErrorMessage = nil
     queue.async { [weak self] in
-      let message = Self.runToolInstaller()
+      let message = SessionInstaller.runHere()
       DispatchQueue.main.async {
         guard let self else { return }
         self.isInstallingTool = false
@@ -56,26 +56,6 @@ final class SessionAgentModel {
         done()
       }
     }
-  }
-
-  /// Runs the installer; returns what it reported when it failed.
-  private nonisolated static func runToolInstaller() -> String? {
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/bash")
-    process.arguments = ["-c", "set -o pipefail; curl -fsSL https://raw.githubusercontent.com/v57/session/main/install/session.sh | bash"]
-    let errors = Pipe()
-    process.standardError = errors
-    process.standardOutput = FileHandle.nullDevice
-    do {
-      try process.run()
-    } catch {
-      return error.localizedDescription
-    }
-    let output = errors.fileHandleForReading.readDataToEndOfFile()
-    process.waitUntilExit()
-    guard process.terminationStatus != 0 else { return nil }
-    let text = String(decoding: output, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-    return text.isEmpty ? String(localized: "The installer stopped with status \(process.terminationStatus)") : text
   }
 
   func install() {

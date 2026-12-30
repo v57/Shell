@@ -368,8 +368,10 @@ nonisolated final class Libssh2Connection: @unchecked Sendable {
     _ command: String, terminal: Bool = true, input: Data? = nil, timeout: Int = 60,
     completion: @escaping @Sendable (Result<RemoteCommandResult, Error>) -> Void
   ) {
-    queue.async { [weak self] in
-      guard let self, let sess = self.session else {
+    // Holds the connection until the command ran: closing the terminal right after (Close Session on the host's only
+    // connection) would drop it otherwise.
+    queue.async { [self] in
+      guard let sess = self.session else {
         DispatchQueue.main.async { completion(.failure(EngineError.notConnected)) }
         return
       }

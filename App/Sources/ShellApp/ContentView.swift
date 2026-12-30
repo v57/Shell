@@ -158,6 +158,9 @@ struct ContentView: View {
       .kitSheet(item: $model.notarizationSetup) { request in
         NotarizationSheet(request: request)
       }
+      .kitSheet(item: $model.sessionInstallOffer) { offer in
+        SessionInstallSheet(offer: offer)
+      }
 #endif
       // First-launch "choose your features" welcome (FeatureSelectionView as a
       // sheet). Present once, when the feature-flags store has never been

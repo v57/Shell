@@ -38,12 +38,14 @@ enum ConnectionKind: Hashable {
   /// `DatabaseBrowserView`, not a terminal.
   case database(DatabaseConnection)
 
-  /// The config id for `.ssh` and `.web(sshConfigID != nil)` connections,
-  /// nil for local/screen/action/plain-web sessions.
+  /// The config id of the host a session belongs to: `.ssh`, a persistent session on a host, and web pages and
+  /// databases bound to one; nil for local, action and plain web sessions.
   var sshConfigID: UUID? {
     switch self {
-    case .local, .screen, .action:
+    case .local, .action:
       return nil
+    case .screen(let info):
+      return info.remoteOrigin?.sshConfigID
     case .ssh(let config):
       return config.id
     case .web(let web):
@@ -56,9 +58,10 @@ enum ConnectionKind: Hashable {
   /// The config id when this kind is an SSH **shell** session — the only kind
   /// that gets a terminal row under its host in the Remote section.
   ///
-  /// Deliberately narrower than `sshConfigID`: a host-bound web page and a
-  /// tunneled database connection ALSO answer `sshConfigID` (they belong to the
-  /// host's section and share its tunnel) but render their own row views.
+  /// Deliberately narrower than `sshConfigID`: a host-bound web page, a
+  /// tunneled database connection and a persistent session on the host ALSO
+  /// answer `sshConfigID` (they belong to the host) but render their own row
+  /// views.
   /// Filtering rows on `sshConfigID` therefore rendered an open page twice —
   /// once with a terminal icon, once with its globe row and the same name.
   var shellConfigID: UUID? {

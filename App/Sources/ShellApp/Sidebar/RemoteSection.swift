@@ -2,9 +2,10 @@ import ComponentKit
 import Foundation
 import SwiftUI
 import ShellKit
+import ShellIntegrations
 
-/// The Remote section: saved SSH hosts, each emitting its running sessions as
-/// indented sub-rows. Web pages and database connections tunneled through a
+/// The Remote section: saved SSH hosts, each emitting its running sessions and
+/// its persistent sessions as indented sub-rows. Web pages and database connections tunneled through a
 /// host are in the Web and Databases sections, their tooltips naming the host.
 /// Hidden entirely while the ssh feature is off (this section's own gate).
 ///
@@ -91,8 +92,8 @@ struct RemoteSectionView: View {
   }
 }
 
-/// A saved SSH connection (server) plus its running connections. Emits
-/// one sidebar row per running session, so the sidebar shows them all.
+/// A saved SSH connection (server) plus its running connections and its
+/// persistent sessions. Emits one sidebar row per session, so the sidebar shows them all.
 private struct SSHConfigGroup: View {
   @Environment(AppModel.self) private var model
   let config: SSHConfig
@@ -114,8 +115,13 @@ private struct SSHConfigGroup: View {
 
   /// Whether the host shows while the filter is on: its name matches, or one of its sub-rows' does.
   static func isShown(_ config: SSHConfig, model: AppModel, state: SidebarState) -> Bool {
-    state.matches(config.displayName)
-      || model.shellSessions(for: config).contains { state.matches(model.displayName(for: $0)) }
+    if state.matches(config.displayName)
+      || model.shellSessions(for: config).contains(where: { state.matches(model.displayName(for: $0)) }) { return true }
+    #if os(macOS) || os(Windows) || os(Linux)
+    return model.persistentSessions(on: config).contains { state.matches(model.displayName(forScreen: $0)) }
+    #else
+    return false
+    #endif
   }
 
   private var shellSessions: [TerminalSession] { model.shellSessions(for: config) }
@@ -159,6 +165,22 @@ private struct SSHConfigGroup: View {
       false
       #endif
     }
+    #if os(macOS) || os(Windows) || os(Linux)
+    ForEach(model.persistentSessions(on: config).filter { shows(model.displayName(forScreen: $0)) }) { info in
+      // No Rename: it would have to run on the host.
+      ScreenSessionRow(info: info, isRenaming: .constant(false), onRename: { _ in })
+        .kitRowIndent(1)
+        .kitContextMenu {
+          if model.attachedSession(toScreen: info) == nil {
+            Button("Attach") { model.attach(toRemoteScreen: info, on: config) }
+          }
+          Button("Close Session", role: .destructive) {
+            model.closeRemoteScreenSession(info)
+          }
+          .kitMenuPreview("Ends the session on \(config.displayName) and anything still running in it.")
+        }
+    }
+    #endif
   }
 
   /// The saved connection. A file dropped on it (the group's drop, in the Remote

@@ -428,7 +428,9 @@ struct ShellCommands: Commands {
     switch AppModel.shared.kind(of: session) {
     case .local, .action:
       return String(localized: "New Local Terminal")
-    case .screen:
+    case .screen(let info):
+      // Named, as ⌘⇧N's "New Persistent Session" is this computer's.
+      if let host = info.remoteOrigin?.displayName { return String(localized: "New Persistent Session on \(host)") }
       return String(localized: "New Persistent Session")
     case .ssh(let config):
       return String(localized: "New Connection to \(config.displayName)")

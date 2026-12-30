@@ -114,10 +114,12 @@ final class AppModel {
   var screenMonitor = ScreenSessionsMonitor()
   /// Local terminals running a `session` client, shown as that session.
   private var adoptedSessionClients: Set<UUID> = []
-  /// Scans GNU screen/tmux sessions on the currently-connected SSH hosts and
+  /// Scans persistent sessions on the currently-connected SSH hosts and
   /// publishes them (tagged with their remote origin) so the sidebar can show
-  /// remote persistent rows alongside the local ones.
+  /// them under their host.
   var remoteScreenScanner = RemoteScreenSessionsScanner()
+  /// A new persistent session waiting for the answer to "Install session?" (`SessionInstallSheet`).
+  var sessionInstallOffer: SessionInstallOffer?
   #endif
   #if os(macOS)
   /// The `session` daemon's LaunchAgent, which lets persistent sessions
@@ -448,7 +450,8 @@ final class AppModel {
     // Sessions is off (no shell may be spawned then). iOS has no local
     // terminals — it starts with just the sidebar (SSH + notes).
     if features.isEnabled(.sessions) {
-      newTerminal()
+      // Not the user's click, so it asks nothing.
+      newTerminal(offersInstall: false)
     }
     #if os(macOS)
     // Files linked by a drop on Notes stay in the Text Files section.
@@ -622,7 +625,7 @@ final class AppModel {
   }
 
   #if os(macOS) || os(Windows) || os(Linux)
-  /// The selection a persistent (screen/tmux) session's sidebar row tags
+  /// The selection a persistent session's sidebar row tags
   /// with: the attached terminal's session when one is open (so the row
   /// highlights while its terminal is up), else the row's stable `tagID` —
   /// an activation selection that attaches (or focuses) a terminal.
@@ -823,9 +826,10 @@ final class AppModel {
   /// A new terminal the user asked for: a persistent session when
   /// `alwaysPersistentSessions` is on (and the Screen feature is), else a
   /// plain local terminal. `directory` starts its shell there.
-  func newTerminal(in directory: String? = nil) {
+  /// `offersInstall`: see `createScreenSession`.
+  func newTerminal(in directory: String? = nil, offersInstall: Bool = true) {
     if alwaysPersistentSessions && features.isEnabled(.screen) {
-      createScreenSession(in: directory)
+      createScreenSession(in: directory, offersInstall: offersInstall)
     } else {
       addLocalTerminal(in: directory)
     }
@@ -875,11 +879,7 @@ final class AppModel {
     selection = .session(session.id)
     sayConnection(of: session)
     #if os(macOS) || os(Windows) || os(Linux)
-    // Kick a remote scan on connect. The just-created session isn't
-    // `.connected` yet, so it's skipped this pass; every already-connected
-    // host is scanned, and the next refresh (or the connected-state refresh
-    // the sidebar triggers) picks the new host up.
-    refreshRemoteScreenSessions()
+    scanWhenConnected(session)
     #endif
     return session
   }
@@ -1016,27 +1016,59 @@ final class AppModel {
   }
 
   #if os(macOS) || os(Windows) || os(Linux)
-  /// The SSH sessions that are currently open (kind `.ssh` AND
-  /// `connectionState == .connected`). This is the ONLY set the remote
-  /// persistent-session scanner iterates — it never dials a connection from a
-  /// saved (possibly disconnected) config (confirmed scope decision 3).
+  /// The terminals with a live connection to a host: its shells first, then
+  /// the ones attached to a persistent session there. This is the ONLY set the
+  /// remote persistent-session scanner iterates — it never dials a connection
+  /// from a saved (possibly disconnected) config (confirmed scope decision 3).
   var connectedSSHSessions: [TerminalSession] {
-    sessions.filter { session in
-      guard case .ssh = kind(of: session) else { return false }
-      return session.connectionState == .connected
+    let connected = sessions.filter { $0.connectionState == .connected }
+    let shells = connected.filter { kind(of: $0).shellConfigID != nil }
+    let attached = connected.filter { session in
+      guard case .screen(let info) = kind(of: session) else { return false }
+      return info.isRemote
     }
+    return shells + attached
+  }
+
+  /// Lists the host's persistent sessions once `session` has connected to it.
+  private func scanWhenConnected(_ session: TerminalSession) {
+    let state = withObservationTracking {
+      session.connectionState
+    } onChange: { [weak self, weak session] in
+      Task { @MainActor in
+        if let self, let session { self.scanWhenConnected(session) }
+      }
+    }
+    // Also after a dropped link is back: the host may have restarted.
+    if state == .connected { refreshRemoteScreenSessions() }
   }
 
   /// The remote persistent session rows scanned from currently-connected SSH
-  /// connections (empty until a scan). The sidebar renders these in the
-  /// merged Local section.
+  /// connections (empty until a scan). The sidebar renders these under their
+  /// host (`persistentSessions(on:)`).
   var remoteScreenSessions: [ScreenSessionInfo] {
     // A disabled Screen feature never scans, so publish an empty list.
     guard features.isEnabled(.screen) else { return [] }
     return remoteScreenScanner.sessions
   }
 
-  /// Re-scans the connected SSH hosts for screen/tmux sessions. Called when a
+  /// The persistent sessions on a host, or on this computer (nil), in the order their rows show: the listed ones, then
+  /// those open in a terminal here that no listing has yet (a new `session` starts after the listing its terminal
+  /// asks for), or that none can have any more (the host's other terminals are closed).
+  func persistentSessions(on config: SSHConfig?) -> [ScreenSessionInfo] {
+    guard features.isEnabled(.screen) else { return [] }
+    var shown =
+      config == nil ? screenMonitor.sessions : remoteScreenSessions.filter { $0.remoteOrigin?.sshConfigID == config?.id }
+    for session in sessions {
+      guard case .screen(let info) = kind(of: session), info.remoteOrigin?.sshConfigID == config?.id,
+        !shown.contains(where: { $0.id == info.id })
+      else { continue }
+      shown.append(info)
+    }
+    return shown
+  }
+
+  /// Re-scans the connected SSH hosts for persistent sessions. Called when a
   /// connection opens and by the sidebar's remote-refresh control. Safe on the
   /// main thread — each remote exec is scheduled on its connection's NIO
   /// event loop, so the main thread is never blocked.
@@ -1081,23 +1113,16 @@ final class AppModel {
     return session
   }
 
-  /// Opens a terminal attached to a persistent screen/tmux session running on
+  /// Opens a terminal attached to a persistent session running on
   /// a connected SSH host. The transport is a NEW `SSHSession` whose exec
-  /// command is the remote attach (`screen -x <name>` / `tmux attach -t
-  /// <name>`), exactly like a remote action session — PTY + exec over the
+  /// command is the remote attach (`ScreenSessionInfo.attachCommand`), exactly like a remote action session — PTY + exec over the
   /// authenticated connection. Mirrors local `attach(toScreen:)`: the kind is
   /// `.screen` (carrying the remote origin) and the exit handler reconciles by
   /// removing the app-side client and re-scanning the remote persistent list.
   @discardableResult
   func attach(toRemoteScreen info: ScreenSessionInfo, on config: SSHConfig) -> TerminalSession {
-    let exec: String
-    if info.kind == .tmux {
-      exec = "tmux attach -t \(info.name)"
-    } else {
-      exec = "screen -x \(info.name)"
-    }
     let session = TerminalSession(
-      transport: SSHSession(config: config, execCommand: exec, startSize: TerminalSession.lastLaidOutGridSize),
+      transport: SSHSession(config: config, execCommand: info.attachCommand, startSize: TerminalSession.lastLaidOutGridSize),
       startupMessage: "Attaching to \(config.displayName)…"
     )
     session.exitHandler = { [weak self, weak session] _ in
@@ -1112,7 +1137,7 @@ final class AppModel {
     registerCapture(for: session, archiveLocally: false)
     sessions.append(session)
     selection = .session(session.id)
-    refreshRemoteScreenSessions()  // the session just flipped to Attached
+    scanWhenConnected(session)  // the session just flipped to Attached
     return session
   }
 
@@ -1143,22 +1168,45 @@ final class AppModel {
   }
 
   /// Creates a NEW persistent session on a connected SSH host and opens a
-  /// terminal attached to it — the remote analogue of `createScreenSession()`.
-  /// The create runs as one-shot execs over the live connection (never a
+  /// terminal attached to it — the remote analogue of `createScreenSession()`:
+  /// with the host's `session` tool when it has one, else (once
+  /// `sessionInstallOffer` was answered) with tmux or screen.
+  func createRemoteScreenSession(on config: SSHConfig, offersInstall: Bool = true) {
+    guard features.isEnabled(.screen),
+          let transport = liveSSHTransport(for: config) else { return }
+    transport.runCommand(ScreenSessionsParser.sessionListCommand, terminal: false) { [weak self] result in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        // A failed connection falls through: the tmux create reports it.
+        let run = try? result.get()
+        if let run, run.exitStatus == 0 {
+          // `session <name>` creates or attaches, so the name must be a new one: the listing is from just now.
+          let listed = ScreenSessionsParser.parseSessionOutput(run.stdout).map(\.shortName)
+          let name = ScreenSessionsParser.nextSessionName(
+            existing: Set(listed + self.persistentSessions(on: config).map(\.shortName)))
+          let origin = ScreenRemoteOrigin(sshConfigID: config.id, displayName: config.displayName)
+          self.attach(
+            toRemoteScreen: ScreenSessionInfo(name: name, pid: 0, state: "attached", kind: .session, remoteOrigin: origin),
+            on: config)
+        } else if offersInstall, run?.exitStatus == 127, SessionInstallOffer.Place.host(config).isOffered {
+          self.sessionInstallOffer = SessionInstallOffer(place: .host(config))
+        } else {
+          self.createRemoteMultiplexerSession(on: config)
+        }
+      }
+    }
+  }
+
+  /// Creates a persistent session on a host without `session`. The create runs
+  /// as one-shot execs over the live connection (never a
   /// throwaway dial): tmux when the host has it, falling back to screen when
   /// tmux is absent (exec exit 127). The name is auto-generated from the
   /// sessions last scanned on that host; failures surface as a screen-action
   /// alert.
-  func createRemoteScreenSession(on config: SSHConfig) {
-    guard features.isEnabled(.screen),
-          let transport = liveSSHTransport(for: config) else { return }
+  private func createRemoteMultiplexerSession(on config: SSHConfig) {
+    guard let transport = liveSSHTransport(for: config) else { return }
     let origin = ScreenRemoteOrigin(sshConfigID: config.id, displayName: config.displayName)
-    let existing = Set(
-      remoteScreenSessions
-        .filter { $0.remoteOrigin?.sshConfigID == config.id }
-        .map(\.shortName)
-    )
-    let name = ScreenSessionsParser.nextSessionName(existing: existing)
+    let name = ScreenSessionsParser.nextSessionName(existing: Set(persistentSessions(on: config).map(\.shortName)))
     // tmux first; exit 127 = command not found -> screen fallback below.
     transport.runCommand("tmux new-session -d -s \(name)") { [weak self] result in
       Task { @MainActor [weak self] in
@@ -1241,8 +1289,9 @@ final class AppModel {
   #endif
   
   /// Every running session bound to a connection, in creation order — SHELL
-  /// sessions AND the host-bound web pages / database connections tunnelled
-  /// through it (`ConnectionKind.sshConfigID` is non-nil for all three). This is
+  /// sessions, terminals attached to its persistent sessions AND the
+  /// host-bound web pages / database connections tunnelled
+  /// through it (`ConnectionKind.sshConfigID` is non-nil for all four). This is
   /// the sidebar SECTION grouping, used to pick ⌘W/⌘N neighbors. To emit the
   /// host's terminal rows use `shellSessions(for:)` instead: rendering this set
   /// as rows duplicates every web page and database connection, which have their
@@ -1306,20 +1355,18 @@ final class AppModel {
   
   /// The sessions shown in the same sidebar section as `session`, in
   /// sidebar display order. Local terminals list in creation order; the
-  /// Persistent section lists attached sessions in monitor order; the
+  /// local persistent sessions list in monitor order; the
   /// Remote section lists each connection's running sessions in the
   /// connection store's order.
   func sectionSessions(containing session: TerminalSession) -> [TerminalSession] {
     switch kind(of: session) {
     case .local:
       return sessions.filter { kind(of: $0) == .local }
-    case .screen:
+    case .screen(let info):
+      // One on a host is in the Remote section, with the host's shells.
+      if info.isRemote { return connections.flatMap { sessions(for: $0) } }
       #if os(macOS) || os(Windows) || os(Linux)
-      // Local persistent attachments plus remote (SSH) persistent
-      // attachments, in sidebar order — Cmd+W/Cmd+N navigate all of them.
-      let local = screenMonitor.sessions.compactMap { attachedSession(toScreen: $0) }
-      let remote = remoteScreenSessions.compactMap { attachedSession(toScreen: $0) }
-      return local + remote
+      return persistentSessions(on: nil).compactMap { attachedSession(toScreen: $0) }
       #else
       return []
       #endif
@@ -1341,16 +1388,24 @@ final class AppModel {
   
   /// Creates a new session in the same section as `session`: a local
   /// terminal for local (`newTerminal`), a duplicate connection for SSH, a
-  /// brand-new persistent session for screen.
+  /// brand-new persistent session on the same machine for screen.
+  /// `offersInstall`: see `createScreenSession`.
   #if os(macOS) || os(Windows) || os(Linux)
   @discardableResult
-  func newSession(inSameSectionAs session: TerminalSession, kind sectionKind: ConnectionKind? = nil) -> TerminalSession {
+  func newSession(
+    inSameSectionAs session: TerminalSession, kind sectionKind: ConnectionKind? = nil, offersInstall: Bool = true
+  ) -> TerminalSession {
     switch sectionKind ?? kind(of: session) {
     case .local, .action:
-      newTerminal()
+      newTerminal(offersInstall: offersInstall)
       return sessions.last ?? session
-    case .screen:
-      createScreenSession()
+    case .screen(let info):
+      if let config = connections.first(where: { $0.id == info.remoteOrigin?.sshConfigID }) {
+        guard hasLiveSSHConnection(to: config) else { return connect(to: config) }
+        createRemoteScreenSession(on: config, offersInstall: offersInstall)
+      } else {
+        createScreenSession(offersInstall: offersInstall)
+      }
       return sessions.last ?? session
     case .ssh(let config):
       return connect(to: config)
@@ -1590,8 +1645,11 @@ final class AppModel {
         attachOrFocus(detached, on: connections.first { $0.id == detached.remoteOrigin?.sshConfigID })
         return
       }
-      #endif
+      // Closing one asks nothing about the one that takes its place.
+      newSession(inSameSectionAs: session, kind: closedKind, offersInstall: false)
+      #else
       newSession(inSameSectionAs: session, kind: closedKind)
+      #endif
     } else {
       selection = .session(remaining[max(0, min(index - 1, remaining.count - 1))].id)
     }
@@ -1663,7 +1721,17 @@ final class AppModel {
   /// Creates a new persistent session (`session`, else tmux, else screen)
   /// whose shell starts in `directory` (nil = home) and immediately opens a
   /// terminal attached to it, so the new session is usable at once.
-  func createScreenSession(in directory: String? = nil) {
+  /// Without the `session` tool it first offers to install it (`sessionInstallOffer`), unless `offersInstall` is
+  /// false: the session isn't the user's own request, or the offer was answered.
+  func createScreenSession(in directory: String? = nil, offersInstall: Bool = true) {
+    guard features.isEnabled(.screen) else { return }
+    if offersInstall, ScreenSessionsMonitor.sessionPath() == nil {
+      let place = SessionInstallOffer.Place.thisComputer(directory: directory)
+      if place.isOffered {
+        sessionInstallOffer = SessionInstallOffer(place: place)
+        return
+      }
+    }
     screenMonitor.createSession(in: directory) { [weak self] info in
       self?.attach(toScreen: info, startingIn: directory)
     }
@@ -1694,6 +1762,18 @@ final class AppModel {
     }
   }
 
+  /// Creates the session `offer` was about, once it's answered: with `session` when it was installed, else with tmux
+  /// or screen.
+  func createSession(after offer: SessionInstallOffer) {
+    #if os(macOS)
+    sessionAgent.refresh()
+    #endif
+    switch offer.place {
+    case .thisComputer(let directory): createScreenSession(in: directory, offersInstall: false)
+    case .host(let config): createRemoteScreenSession(on: config, offersInstall: false)
+    }
+  }
+
   /// Closes a persistent session for good: quits it on the machine via
   /// `screen -S <name> -X quit` / `tmux kill-session -t <name>` (which
   /// kills every attached client, including our own), then removes the
@@ -1702,7 +1782,7 @@ final class AppModel {
     screenMonitor.quit(info)
     let attached = sessions.filter { session in
       if case .screen(let attached) = kind(of: session) {
-        return attached.name == info.name
+        return attached.id == info.id
       }
       return false
     }
@@ -1720,15 +1800,9 @@ final class AppModel {
     if let origin = info.remoteOrigin,
        let config = connections.first(where: { $0.id == origin.sshConfigID }),
        let transport = liveSSHTransport(for: config) {
-      let command: String
-      if info.kind == .tmux {
-        command = "tmux kill-session -t \(info.name)"
-      } else {
-        command = "screen -S \(info.name) -X quit"
-      }
       // One-shot exec on the already-connected channel; the result is not
       // surfaced (a missing session is the normal outcome here).
-      transport.runCommand(command) { _ in }
+      transport.runCommand(info.quitCommand) { _ in }
     }
     let attached = sessions.filter { session in
       if case .screen(let attached) = kind(of: session) {
@@ -1806,7 +1880,8 @@ final class AppModel {
     case .session(let id):
       guard let session = sessions.first(where: { $0.id == id }) else { return false }
       switch kind(of: session) {
-      case .local, .screen: return true
+      case .local: return true
+      case .screen(let info): return !info.isRemote
       case .action(let spec): return spec.config == nil
       case .ssh, .web, .database: return false
       }
@@ -2659,7 +2734,7 @@ final class AppModel {
   func moveSSHSession(for config: SSHConfig, from source: IndexSet, to destination: Int) {
     let configID = config.id
     moveSessionSubset(
-      matching: { kind(of: $0).sshConfigID == configID },
+      matching: { kind(of: $0).shellConfigID == configID },
       from: source,
       to: destination
     )

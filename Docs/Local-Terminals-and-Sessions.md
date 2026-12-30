@@ -89,8 +89,15 @@ Persistent sessions aren't on Windows: `session`, tmux and screen don't run ther
 - To make every new terminal a persistent session, turn on **Settings ▸ Sessions ▸ Always Start Persistent
   Sessions**.
 
-On a server, a host's menu has **Persistent Session** (the host must be connected) and **Refresh Sessions**. Remote
-persistent sessions show with the server's name, with **Attach** and **Close Session**.
+On a server, a host's menu has **Persistent Session** (the host must be connected) and **Refresh Sessions**. A
+server's persistent sessions are listed under the host in **Remote**, with **Attach** and **Close Session**.
+
+Where `session` isn't installed, a new persistent session first asks **Install session?**:
+
+- **Install** downloads it from GitHub to `~/.local/bin`, on the server itself for a server's session.
+- **Skip** starts this session with tmux or screen.
+- **Don't Ask Again** does the same, and the question doesn't come back for that computer. Each server has its own
+  answer.
 
 <!-- only: mac -->
 
@@ -101,8 +108,8 @@ login item for the session daemon.
 
 In **Settings ▸ Sessions**:
 
-- **Session Tool** ▸ **Install** downloads the `session` tool to `~/.local/bin`. This is the only time Shell downloads
-  it.
+- **Session Tool** ▸ **Install** downloads the `session` tool to `~/.local/bin`, as **Install** in **Install session?**
+  does. Shell never downloads it by itself.
 - **Keep Sessions Running After Quit** shows the login item's state, with **Install**, **Update**,
   **Open Login Items** (when it's off in System Settings), **Start** or **Remove**.
 - **Session Daemon** ▸ **Stop** ends every persistent session. Shell asks first.

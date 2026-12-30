@@ -32,10 +32,61 @@ struct PersistentSessionTests {
     let tmux = ScreenSessionInfo(name: "it's", pid: 1, state: "1", kind: .tmux)
     #expect(tmux.directoryCommand == "tmux display-message -p -t 'it'\\''s' '#{pane_current_path}'")
     let session = ScreenSessionInfo(name: "work", pid: 1, state: "1", kind: .session)
-    #expect(session.directoryCommand == "session -d 'work'")
+    #expect(session.directoryCommand == ScreenSessionsParser.sessionCommand("-d", "work"))
     let screen = ScreenSessionInfo(name: "26040.old", pid: 26040, state: "Attached", kind: .screen)
     #expect(screen.directoryCommand.hasPrefix("p=26040; "))
   }
+
+  /// Each kind attaches and ends with its own tool: a `session` on a host went to screen before.
+  @Test func attachAndQuitUseTheSessionsOwnTool() {
+    let tmux = ScreenSessionInfo(name: "it's", pid: 0, state: "1", kind: .tmux)
+    #expect(tmux.attachCommand == "tmux attach -t 'it'\\''s'")
+    #expect(tmux.quitCommand == "tmux kill-session -t 'it'\\''s'")
+    let screen = ScreenSessionInfo(name: "26040.old", pid: 26040, state: "Attached", kind: .screen)
+    #expect(screen.attachCommand == "screen -x '26040.old'")
+    #expect(screen.quitCommand == "screen -S '26040.old' -X quit")
+    let session = ScreenSessionInfo(name: "work", pid: 0, state: "attached", kind: .session)
+    #expect(session.attachCommand == ScreenSessionsParser.sessionCommand("work"))
+    #expect(session.quitCommand == ScreenSessionsParser.sessionCommand("kill", "work"))
+  }
+
+  #if os(macOS) || os(Linux)
+  /// What a host's shell makes of a `session` command: the tool in ~/.local/bin runs though it isn't on PATH, each
+  /// argument arrives whole, and without it the status is 127 (the offer to install it rests on that).
+  @Test func sessionCommandFindsTheInstalledTool() throws {
+    let home = FileManager.default.temporaryDirectory.appendingPathComponent("session-command-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: home) }
+    let bin = home.appendingPathComponent(".local/bin")
+    try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+
+    func run(_ command: String, path: String = "/usr/bin:/bin") throws -> (output: String, status: Int32) {
+      let process = Process()
+      process.executableURL = URL(fileURLWithPath: "/bin/sh")
+      process.arguments = ["-c", command]
+      process.environment = ["HOME": home.path, "PATH": path]
+      let out = Pipe()
+      process.standardOutput = out
+      process.standardError = FileHandle.nullDevice
+      try process.run()
+      let data = out.fileHandleForReading.readDataToEndOfFile()
+      process.waitUntilExit()
+      return (String(decoding: data, as: UTF8.self), process.terminationStatus)
+    }
+
+    let tool = bin.appendingPathComponent("session")
+    try "#!/bin/sh\nfor a in \"$@\"; do echo \"[$a]\"; done\n".write(to: tool, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+    let found = try run(ScreenSessionsParser.sessionCommand("kill", "it's $HOME"))
+    #expect(found.status == 0)
+    #expect(found.output == "[kill]\n[it's $HOME]\n")
+
+    // Only where no `session` is installed for everyone.
+    if !["/usr/local/bin/session", "/opt/homebrew/bin/session"].contains(where: FileManager.default.fileExists) {
+      try FileManager.default.removeItem(at: tool)
+      #expect(try run(ScreenSessionsParser.sessionListCommand).status == 127)
+    }
+  }
+  #endif
 
   @Test func renamedKeepsTheOriginAndScreensPidPrefix() {
     let origin = ScreenRemoteOrigin(sshConfigID: UUID(), displayName: "host")

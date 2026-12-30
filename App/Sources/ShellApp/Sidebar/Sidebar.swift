@@ -58,7 +58,7 @@ struct SidebarView: View {
       // sections below a long list wait at the bottom as titles, one click
       // away (the kit's sticky sections).
       #if os(macOS) || os(Windows) || os(Linux)
-      // This Mac's terminals, persistent screen/tmux sessions and history.
+      // This Mac's terminals, its persistent sessions and history.
       LocalSectionView(state: state)
         .kitSticky()
       #endif
@@ -622,17 +622,12 @@ struct DatabaseConnectionActions: View {
 /// Runs without a colour of their own keep the row's caption style.
 struct SessionStatusLine: View {
   var session: TerminalSession
-  /// Shown before the line, in the caption style (a remote session's host).
-  var prefix: String?
   @Environment(\.terminalBackgroundsDisabled) private var disableBackgrounds
   @Environment(\.colorScheme) private var colorScheme
 
   var body: some View {
     let line = session.statusLine(disableBackgrounds: disableBackgrounds, scheme: colorScheme)
-    let parts = [prefix.map { Text($0) }, line.characters.isEmpty ? nil : Text(line).monospaced()].compactMap { $0 }
-    if !parts.isEmpty {
-      parts.dropFirst().reduce(parts[0]) { $0 + Text(" · ") + $1 }
-    }
+    if !line.characters.isEmpty { Text(line).monospaced() }
   }
 }
 

@@ -85,10 +85,11 @@ let sessions = ScreenSessionsParser.parseSessionOutput(sessionListJSON)  // the 
 
 - `ScreenSessionsParser`: the list commands (`tmuxListCommand`, `screenListCommand`, `sessionListCommand`) and their
   parsers (`parseTmuxOutput(_:)`, `parseScreenOutput(_:)`, `parseSessionOutput(_:)`, or
-  `parse(command:text:origin:)` for a remote host), plus `nextSessionName(existing:)`.
+  `parse(command:text:origin:)` for a remote host), plus `nextSessionName(existing:)` and
+  `sessionCommand(_:)` (a `session` command for an SSH host, which finds the tool in the usual install folders).
 - `ScreenSessionInfo`: one session: `name`, `pid`, `state`, `kind` (`PersistentSessionKind`: `screen`, `tmux`,
   `session`), `remoteOrigin` (`ScreenRemoteOrigin`: the saved SSH connection it lives on), `isAttached`,
-  `isProtected`, `directoryCommand`.
+  `isProtected`, `directoryCommand`, `attachCommand`, `quitCommand`.
 - `SessionAgent` (macOS): installs the `session` tool's daemon as a LaunchAgent so persistent sessions outlive Shell:
   `status()`, `install(environment:bundleIdentifier:)`, `startIfStopped()`, `remove()`, `takeOverIdleDaemons()` (ends
   daemons a terminal started when they hold no sessions, so the agent's takes over), `isDaemonRunning()`,

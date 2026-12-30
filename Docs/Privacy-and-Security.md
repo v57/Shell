@@ -12,7 +12,7 @@ Shell never contacts a server on its own. Everything it sends goes to a place yo
 | Images in notes | The image's server | Only after you tap **Load Images** for that note. Without cookies; loaded images are kept in a cache on this device. |
 | The vault: hosts, database connections, host keys, device keys, accounts, notes, saved passwords | Your iCloud (iCloud and iCloud Keychain) | On Apple devices, while **Use iCloud** is on (**Settings ▸ Privacy**). Everything is encrypted before it leaves the device. |
 | Update check and download (Mac, Linux, Windows) | Shell's releases on GitHub | When you choose **Check for Updates…**, or once a day if you turn on **Check for Updates Automatically**. It is off until you turn it on. |
-| The `session` tool (Mac) | GitHub | Only when you tap **Install** next to **Session Tool** in **Settings ▸ Sessions**. |
+| The `session` tool (Mac, Linux; on Windows only for a server) | GitHub, from this computer or from the server it is for | Only when you tap **Install** in **Install session?**, or next to **Session Tool** in **Settings ▸ Sessions** (Mac). |
 | DuckDB (Mac) | Its download | Only when you choose to download it from a database page. |
 | A project's packages (Mac) | The hosts an Xcode project's Swift packages come from | Only when you run a smart action such as **Build** or **Run**. A terminal entering a project folder lists its schemes without fetching anything. |
 | Apple's notary service and App Store Connect (Mac) | Apple | When you open the Notarization sheet, notarize an app or upload one. |

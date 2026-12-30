@@ -73,16 +73,36 @@ public struct ScreenSessionInfo: Identifiable, Hashable {
   /// deepest descendant of the pid `screen -ls` reports (on a Mac a `login`
   /// sits between them), through `/proc` on Linux and `lsof` on a Mac.
   public var directoryCommand: String {
-    let quoted = "'" + name.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    let quoted = FileCommandBuilder.shellQuote(name)
     switch kind {
     case .tmux:
       return "tmux display-message -p -t \(quoted) '#{pane_current_path}'"
     case .session:
-      return "session -d \(quoted)"
+      return ScreenSessionsParser.sessionCommand("-d", name)
     case .screen:
       return "p=\(pid); while c=$(pgrep -P \"$p\" | head -n 1); [ -n \"$c\" ]; do p=$c; done; "
         + "readlink \"/proc/$p/cwd\" 2>/dev/null || "
         + "lsof -a -p \"$p\" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'"
+    }
+  }
+
+  /// The command that attaches a terminal on this session's host to it. `session` creates the session when it's gone.
+  public var attachCommand: String {
+    let quoted = FileCommandBuilder.shellQuote(name)
+    switch kind {
+    case .tmux: return "tmux attach -t \(quoted)"
+    case .screen: return "screen -x \(quoted)"
+    case .session: return ScreenSessionsParser.sessionCommand(name)
+    }
+  }
+
+  /// The command that ends this session, with every client attached to it, on its host.
+  public var quitCommand: String {
+    let quoted = FileCommandBuilder.shellQuote(name)
+    switch kind {
+    case .tmux: return "tmux kill-session -t \(quoted)"
+    case .screen: return "screen -S \(quoted) -X quit"
+    case .session: return ScreenSessionsParser.sessionCommand("kill", name)
     }
   }
 
@@ -157,10 +177,17 @@ public enum ScreenSessionsParser {
   public static let screenListCommand = "screen -ls"
   /// `session list` — the session-tool multiplexer's listing of live
   /// reattachable sessions. Output is JSON (not the line-oriented text tmux
-  /// and screen emit); spawn the `session` binary from PATH (or the managed
-  /// path once SessionBinaryManager lands) and give the stdout straight to
-  /// `parseSessionOutput`.
-  public static let sessionListCommand = "session list"
+  /// and screen emit), for `parseSessionOutput`. Exits 127 on a host without
+  /// `session`.
+  public static let sessionListCommand = sessionCommand("list")
+
+  /// A `session` command for an SSH host. A command sent over SSH runs without the login profile, so ~/.local/bin
+  /// (where the installer puts `session`) is usually not on its PATH: the usual install folders go in front, the
+  /// ones a local terminal looks in. Through `sh`, so the host's login shell can be any.
+  public static func sessionCommand(_ arguments: String...) -> String {
+    #"sh -c 'PATH="$HOME/.local/bin:$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:$PATH"; export PATH; "#
+      + #"exec session "$@"' sh "# + arguments.map(FileCommandBuilder.shellQuote).joined(separator: " ")
+  }
 
   private static let lineRegex = try! NSRegularExpression(
     pattern: #"^\s*(\d+)\.(\S+)\s+\(([^)]+)\)\s*$"#

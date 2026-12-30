@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import ShellIntegrations
 import ShellKit
 @testable import ShellApp
 
@@ -26,6 +27,21 @@ struct SidebarHostRowsTests {
     #expect(ConnectionKind.web(WebSession()).shellConfigID == nil)
     #expect(ConnectionKind.local.shellConfigID == nil)
   }
+
+  #if os(macOS)
+  /// A terminal on a host's persistent session belongs to the host (its row is under it, never in This Mac), without
+  /// being one of the host's shell rows; one on this Mac belongs to no host.
+  @Test func persistentSessionsBelongToTheirHost() {
+    let config = SSHConfig(name: "server", host: "example.com")
+    let origin = ScreenRemoteOrigin(sshConfigID: config.id, displayName: config.displayName)
+    let remote = ScreenSessionInfo(name: "zsh", pid: 0, state: "attached", kind: .session, remoteOrigin: origin)
+    let local = ScreenSessionInfo(name: "zsh", pid: 0, state: "attached", kind: .session)
+
+    #expect(ConnectionKind.screen(remote).sshConfigID == config.id)
+    #expect(ConnectionKind.screen(remote).shellConfigID == nil)
+    #expect(ConnectionKind.screen(local).sshConfigID == nil)
+  }
+  #endif
 
   /// End to end through the real open path: an opened host-bound page is in the
   /// host's section but produces NO shell row, so the Remote section renders it

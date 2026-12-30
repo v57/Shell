@@ -7,8 +7,8 @@ import ShellMonitoring
 
 #if os(macOS) || os(Windows) || os(Linux)
 /// The Local section ("This Mac"): this Mac's terminals, its persistent
-/// screen/tmux sessions (local AND the ones scanned from connected SSH hosts)
-/// and local history while history mode is on. Web pages and database
+/// `session`/tmux/screen sessions and local history while history mode is on.
+/// (The persistent sessions on SSH hosts are under their host, RemoteSection.swift.) Web pages and database
 /// connections have sections of their own (WebSection.swift,
 /// DatabasesSection.swift). Rendered while ANY of those features is enabled
 /// (the + menu also makes web pages and database connections) — the gate below
@@ -115,7 +115,7 @@ struct LocalSectionView: View {
       FileDrop.perform { model.requestFileDrop($0, on: .session(session.id)) }
     }
     #endif
-    ForEach(flags.isEnabled(.screen) ? model.screenMonitor.sessions.filter { state.matches(model.displayName(forScreen: $0)) } : []) { info in
+    ForEach(model.persistentSessions(on: nil).filter { state.matches(model.displayName(forScreen: $0)) }) { info in
       ScreenSessionRow(
         info: info,
         isRenaming: Binding(
@@ -137,26 +137,6 @@ struct LocalSectionView: View {
         }
         .kitMenuPreview("Ends the session and anything still running in it.")
       }
-    }
-    ForEach(flags.isEnabled(.screen) ? model.remoteScreenSessions.filter { state.matches(model.displayName(forScreen: $0)) } : []) { info in
-      // Remote persistent sessions are identified by their SSH origin;
-      // renaming runs on the host, which is out of scope here.
-      ScreenSessionRow(info: info, isRenaming: .constant(false), onRename: { _ in })
-        .kitContextMenu {
-          if model.attachedSession(toScreen: info) == nil {
-            Button("Attach") {
-              if let config = model.connections.first(where: { $0.id == info.remoteOrigin?.sshConfigID }) {
-                model.attach(toRemoteScreen: info, on: config)
-              }
-            }
-          }
-          // Kills the session on the host itself (screen -S <name> -X
-          // quit / tmux kill-session); the row disappears from the list.
-          Button("Close Session", role: .destructive) {
-            model.closeRemoteScreenSession(info)
-          }
-          .kitMenuPreview("Ends the session and anything still running in it.")
-        }
     }
   }
 
@@ -285,10 +265,10 @@ private struct StatsMeter: View {
   }
 }
 
-/// A GNU screen or tmux persistent session in the sidebar. Clicking it
-/// attaches a new local terminal to that session. Rename… edits the name in
+/// A persistent session in the sidebar, in the Local section or under its SSH
+/// host. Clicking it attaches a new terminal to that session. Rename… edits the name in
 /// place (prefilled without the "pid." prefix — the pid is screen's identity).
-private struct ScreenSessionRow: View {
+struct ScreenSessionRow: View {
   @Environment(AppModel.self) private var model
   let info: ScreenSessionInfo
   @Binding var isRenaming: Bool
@@ -299,6 +279,9 @@ private struct ScreenSessionRow: View {
   private var attachedSession: TerminalSession? {
     model.attachedSession(toScreen: info)
   }
+
+  /// The list is as old as its last refresh; a terminal open here is attached for sure.
+  private var isAttached: Bool { info.isAttached || attachedSession != nil }
 
   /// The tooltip's line: the kind, the state and where it runs.
   private var helpMeta: String {
@@ -321,24 +304,19 @@ private struct ScreenSessionRow: View {
       value: model.rowSelection(forScreen: info), model.displayName(forScreen: info),
       systemImage: info.isProtected ? "lock.fill" : "shield.fill"
     ) {
-      StatusDot(hue: info.isAttached ? .green : .gray, isHollow: !info.isAttached)
+      StatusDot(hue: isAttached ? .green : .gray, isHollow: !isAttached)
         .accessibilityLabel(info.state)
         .help(helpText)
     }
-    // The second line: a remote row's SSH origin (so it is distinguishable from
-    // local rows in the same section), then the attached terminal's status.
+    // The second line: the attached terminal's status.
     .subtitle {
-      if let session = attachedSession {
-        SessionStatusLine(session: session, prefix: info.remoteOrigin?.displayName)
-      } else if let origin = info.remoteOrigin?.displayName {
-        Text(origin)
-      }
+      if let session = attachedSession { SessionStatusLine(session: session) }
     }
     .kitRename(isRenaming: $isRenaming) { onRename($0) }
     .kitHelp(
       "\(model.displayName(forScreen: info))",
       meta: "\(helpMeta)",
-      systemImage: info.isProtected ? "lock.fill" : "shield.fill", hue: info.isAttached ? .green : .gray)
+      systemImage: info.isProtected ? "lock.fill" : "shield.fill", hue: isAttached ? .green : .gray)
   }
 }
 #endif

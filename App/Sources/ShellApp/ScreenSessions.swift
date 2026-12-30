@@ -663,7 +663,7 @@ final class ScreenSessionsMonitor {
 /// remote origin (its SSH config id + display label).
 ///
 /// The scan only touches hosts that already have a connected SSH terminal
-/// (kind `.ssh` AND `connectionState == .connected`) and reuses that session's
+/// (`AppModel.connectedSSHSessions`) and reuses that session's
 /// live exec channel — it never dials a throwaway SSH connection just to list
 /// a host (confirmed scope decision 3). A host without tmux or screen simply
 /// contributes nothing; a per-host failure is swallowed to an empty list
@@ -673,9 +673,11 @@ final class ScreenSessionsMonitor {
 @MainActor
 @Observable
 final class RemoteScreenSessionsScanner {
-  /// The latest remote persistent session list. The UI (SidebarView) renders
-  /// these rows in the merged Local section; empty until the first scan.
+  /// The latest remote persistent session list. The sidebar renders these
+  /// rows under their host in the Remote section; empty until the first scan.
   private(set) var sessions: [ScreenSessionInfo] = []
+  /// The newest scan: an older one that ends later doesn't replace its list.
+  @ObservationIgnored private var scanCount = 0
   /// The feature-flag source of truth. Injected so tests can gate on a
   /// hermetic store; production uses the shared store.
   private let features: FeatureFlagsStore
@@ -699,15 +701,18 @@ final class RemoteScreenSessionsScanner {
     // A scan dials the connected SSH transports — that is background work.
     // Never run it while the Screen feature is disabled.
     guard features.isEnabled(.screen) else { return }
+    // One connection per host is enough.
+    var hosts = Set<UUID>()
     let hostEntries: [(transport: SSHSession, origin: ScreenRemoteOrigin)] =
       model.connectedSSHSessions.compactMap { session in
-        // Only kind .ssh, and only sessions that are connected.
-        guard case .ssh(let config) = model.kind(of: session),
-              let transport = session.sshTransport
+        guard let config = model.kind(of: session).sshConfig, let transport = session.sshTransport,
+              hosts.insert(config.id).inserted
         else { return nil }
         return (transport, ScreenRemoteOrigin(sshConfigID: config.id, displayName: config.displayName))
       }
 
+    scanCount += 1
+    let scan = scanCount
     let commands = Self.listCommands
     Task { @MainActor [weak self] in
       guard let self else { return }
@@ -735,6 +740,7 @@ final class RemoteScreenSessionsScanner {
           }
         }
       }
+      guard scan == self.scanCount else { return }
       self.sessions = collected
     }
   }
