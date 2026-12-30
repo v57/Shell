@@ -213,6 +213,15 @@ public final class TerminalOutputParser {
       
     case .osc:
       handleOSC(byte: byte)
+
+    case .controlString:
+      // ESC starts the terminator (ST, ESC \) or a new sequence; CAN and SUB
+      // abort the string.
+      if byte == 0x1b {
+        state = .escape
+      } else if byte == 0x18 || byte == 0x1a {
+        state = .ground
+      }
     }
   }
   
@@ -252,6 +261,11 @@ public final class TerminalOutputParser {
     case UInt8(ascii: "]"):
       pendingOSC = ""
       state = .osc
+    case UInt8(ascii: "P"), UInt8(ascii: "_"), UInt8(ascii: "^"), UInt8(ascii: "X"):
+      // DCS, APC, PM and SOS strings, e.g. the kitty graphics query Claude
+      // Code sends once it knows the terminal's name. None is supported, and
+      // their text is not output: drop everything up to the terminator.
+      state = .controlString
     case UInt8(ascii: "("), UInt8(ascii: ")"):
       // SCS: character-set designation, e.g. ESC ( B = select ASCII into
       // G0. tmux emits these on every redraw; the designator byte is part
@@ -397,12 +411,14 @@ public final class TerminalOutputParser {
         sendResponse("\u{1b}[?1;2c")
       }
     case UInt8(ascii: "q"):
-      // XTVERSION (CSI > 0 q, with or without the intermediate space) —
-      // answered. DECSCUSR (CSI Ps SP q, cursor style) — deliberately
-      // ignored: the view draws its own cursor, and consuming the
-      // sequence without rendering is correct for shaped cursors.
-      if marker == ">", params.first == 0 {
-        sendResponse("\u{1b}[>0|Shell|1.0")
+      // XTVERSION (CSI > q or CSI > 0 q, with or without the intermediate
+      // space) — answered with a DCS string (DCS > | text ST): any other
+      // shape reaches the program as typed text. DECSCUSR (CSI Ps SP q,
+      // cursor style) — deliberately ignored: the view draws its own cursor,
+      // and consuming the sequence without rendering is correct for shaped
+      // cursors.
+      if marker == ">", (params.first ?? 0) == 0 {
+        sendResponse("\u{1b}P>|Shell 1.0\u{1b}\\")
       }
     case UInt8(ascii: "n"):
       if params.first == 6 {
@@ -560,6 +576,8 @@ private enum ParserState {
   case charset
   case csi
   case osc
+  /// Inside a DCS, APC, PM or SOS string, whose bytes are dropped.
+  case controlString
 }
 
 struct TerminalGrid {

@@ -80,4 +80,38 @@ struct TerminalPrivateMarkerTests {
     p.consume(Data("ab\u{1b}[s\r\ncd\u{1b}[u!".utf8))
     #expect(p.snapshot().lineText(line: 0) == "ab!")
   }
+
+  /// XTVERSION's reply is a DCS string (`DCS > | text ST`). It used to go out
+  /// as `CSI > 0 |` + text: the `|` ends a CSI sequence, so Claude Code took
+  /// the rest, "Shell|1.0", as typed and started with it in its input.
+  @Test(arguments: ["\u{1b}[>0q", "\u{1b}[>q", "\u{1b}[>0 q"])
+  func versionReplyIsADeviceControlString(query: String) {
+    var replies: [String] = []
+    let p = TerminalOutputParser(sendResponse: { replies.append($0) })
+    p.resize(columns: 40, rows: 12)
+    p.consume(Data(query.utf8))
+    #expect(replies == ["\u{1b}P>|Shell 1.0\u{1b}\\"])
+  }
+
+  @Test func cursorStyleIsNotAnswered() {
+    var replies: [String] = []
+    let p = TerminalOutputParser(sendResponse: { replies.append($0) })
+    p.resize(columns: 40, rows: 12)
+    p.consume(Data("\u{1b}[2 q\u{1b}[0 q\u{1b}[ q".utf8))
+    #expect(replies.isEmpty)
+  }
+
+  /// Claude Code answers a known terminal name with a kitty graphics query
+  /// (APC). Strings the parser doesn't support used to be printed.
+  @Test(arguments: [
+    "\u{1b}_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\u{1b}\\",
+    "\u{1b}P+q544e\u{1b}\\", "\u{1b}^note\u{1b}\\", "\u{1b}Xnote\u{1b}\\",
+    "\u{1b}_cut short\u{18}",
+  ])
+  func controlStringsAreNotPrinted(string: String) {
+    let p = parser()
+    p.consume(Data("ab\(string)c\u{1b}[1md".utf8))
+    #expect(p.snapshot().lineText(line: 0) == "abcd")
+    #expect(p.snapshot().cursor == TerminalCursor(row: 0, column: 4))
+  }
 }
