@@ -118,17 +118,18 @@ struct ContentView: View {
     // Animations is off).
     ZStack {
       detailPane
-        .kitPageChange(detailPage, isAnimated: flags.isEnabled(.animations))
     }
-    // The kit's window ground under every page (and its empty state): the
-    // split view's own is black on iPhone and iPad in dark mode.
-    .background { Rectangle().fill(.kitWindow).ignoresSafeArea() }
-    // The kit's toolbar, on the column rather than on each page, so it
-    // stays put while the pages change under it: the page's title and
-    // its tools, compacting to icons and then into "…" as room runs out.
+    // The kit's toolbar: the page's title and its tools, compacting to
+    // icons and then into "…" as room runs out. Inside the page change:
+    // its words change in the page's frame, and the tools both pages have
+    // slide to their places.
     // Database's pages bring their own (the table's title, its filters,
     // modes and inspector), so the column's steps aside for them.
     .kitToolbar(pageTitle.title, isPresented: !showsDatabase, title: { pageTitle.view }, tools: { pageTools })
+    .kitPageChange(detailPage, isAnimated: flags.isEnabled(.animations))
+    // The kit's window ground under every page (and its empty state): the
+    // split view's own is black on iPhone and iPad in dark mode.
+    .background { Rectangle().fill(.kitWindow).ignoresSafeArea() }
     // The Data menu acts on the database the detail pane shows.
     .focusedSceneValue(\.databaseWindow, showsDatabase ? model.databaseWindow : nil)
     .kitSidebarToggle(columnVisibility: $columnVisibility)
