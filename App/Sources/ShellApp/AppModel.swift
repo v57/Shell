@@ -2442,12 +2442,10 @@ final class AppModel {
         webSessions.save(web)
       }
       openOrFocusWebSession(web)
-      showingActions = false
     } else if focus {
       selection = .session(newSession.id)
-      showingActions = false   // you're looking at the run now
     }
-    // focusWindow == false and no web field: the overlay stays open for queuing more runs.
+    // focusWindow == false and no web field: the run stays in Running, the user's selection is unchanged.
   }
 
   /// The host a folder sync goes to: the selected terminal's when the action applies to it, else the action's only

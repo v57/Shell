@@ -6,7 +6,7 @@ import ShellIntegrations
 /// The quick actions (⌘R): ComponentKit's command palette, a non-modal overlay
 /// over the main window (NOT a sheet) so it appears/closes instantly. The search
 /// line is always focused; ↑↓ move through the results and Return runs the
-/// selected one (the first by default, even with an empty query).
+/// selected one (the first by default, even with an empty query) and closes it.
 ///
 /// Results are group cards: the smart actions of the active local directory's
 /// schemes (Code's CodeActions: run, build, test, lint, clean and distribute,
@@ -182,9 +182,9 @@ struct ActionsOverlayView: View {
     }
   }
 
-  /// Runs an action; the palette stays open with focus on its search line (the kit's overlay keeps focus in its
-  /// card), so the next query can be typed immediately.
+  /// Closes the palette and runs an action.
   private func run(_ action: Action) {
+    model.showingActions = false
     model.runAction(action)
   }
 
@@ -244,6 +244,7 @@ struct ActionsOverlayView: View {
       detail: scheme.terminalCommand(for: kind), status: running ? .working : .idle,
       returnLabel: running ? "Stop" : nil
     ) {
+      model.showingActions = false
       if running {
         model.stopSmartAction(in: directory)
       } else {
