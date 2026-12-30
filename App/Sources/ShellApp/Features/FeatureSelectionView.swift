@@ -45,6 +45,7 @@ extension FeatureID {
   fileprivate var systemImage: String {
     switch self {
     case .animations: return "sparkles"
+    case .recent: return "clock"
     case .sessions: return "terminal"
     case .screen: return "rectangle.stack"
     case .ssh: return "network"
@@ -63,6 +64,7 @@ extension FeatureID {
   fileprivate var hue: Hue {
     switch self {
     case .animations: return .pink
+    case .recent: return .gray
     case .sessions: return .gray
     case .screen: return .teal
     case .ssh: return .blue

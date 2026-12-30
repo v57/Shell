@@ -174,7 +174,9 @@ extension SidebarState {
   }
 
   /// `selection` was just opened: a host (its row, or one of its terminals) or a note leads Recent.
+  /// Nothing is noted while the Recent feature is off; the list stays as it was for when it's back on.
   func noteOpened(_ selection: AppModel.Selection, in model: AppModel) {
+    guard FeatureFlagsStore.shared.isEnabled(.recent) else { return }
     switch selection {
     case .ssh(let id):
       recents.note(RecentItem.host(id).key)
@@ -198,9 +200,9 @@ extension SidebarState {
   }
 }
 
-/// The Recent section at the top: the hosts and notes opened last, newest first. Hidden while there are none. Its
-/// rows act instead of selecting: the same host or note has its own row further down, and that one carries the
-/// selection.
+/// The Recent section at the top: the hosts and notes opened last, newest first. Hidden while there are none or the
+/// Recent feature is off. Its rows act instead of selecting: the same host or note has its own row further down, and
+/// that one carries the selection.
 struct RecentSectionView: View {
   @Environment(AppModel.self) private var model
   let state: SidebarState
@@ -217,7 +219,8 @@ struct RecentSectionView: View {
   }
 
   private var entries: [Entry] {
-    state.recents.ids.compactMap { key -> Entry? in
+    guard flags.isEnabled(.recent) else { return [] }
+    return state.recents.ids.compactMap { key -> Entry? in
       guard let item = SidebarState.RecentItem(key: key) else { return nil }
       let title: String
       switch item {

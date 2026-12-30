@@ -9,6 +9,7 @@ The first time you open Shell, it shows **Choose your features**. Each feature h
 | Feature | What it does |
 |---|---|
 | **Animations** | Page, cursor and output animations |
+| **Recent** | Hosts and notes opened last, at the top of the sidebar |
 | **Sessions** | Local terminal sessions |
 | **Screen sessions** | GNU screen / tmux persistent sessions |
 | **SSH** | SSH connections and remote terminals |
@@ -30,6 +31,8 @@ so turning it back on brings everything back.
 
 The sidebar lists everything in sections. Tap or click a row to open it.
 
+- **Recent**: the servers and notes you opened last. It shows once you have opened one, while **Recent** is on in
+  **Settings ▸ Features**.
 - **Running**: actions that are running or just finished. It shows while there is a run.
 - **This Mac** (**This PC** on Windows, **This Computer** on Linux): local terminals and persistent sessions. There
   is no such section on iPhone and iPad.
@@ -125,7 +128,7 @@ Pick the account in the picker at the top of the sidebar.
 On iPhone, a row opens its page, and Back returns to the sidebar. On iPad, the sidebar and the page sit side by side,
 and the sidebar's toggle hides it.
 
-The **Choose your features** list has only the features that exist there: Animations, SSH, Notes, Actions,
+The **Choose your features** list has only the features that exist there: Animations, Recent, SSH, Notes, Actions,
 Authorized Keys, Web and Database. The Files panel is always on there.
 
 ### Open Settings

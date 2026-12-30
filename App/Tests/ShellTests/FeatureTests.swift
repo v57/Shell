@@ -147,11 +147,11 @@ struct FeatureTests {
   /// `web` and `database` lanes, and never silently drop one.
   @Test func featureIDRegistryCoversEveryToggleableFeature() {
     #expect(FeatureID.allCases.map(\.rawValue) == [
-      "animations", "sessions", "screen", "ssh", "notes", "history", "actions",
+      "animations", "recent", "sessions", "screen", "ssh", "notes", "history", "actions",
       "smartActions", "monitoring", "files", "authorizedKeys",
       "web", "database"
     ])
-    #expect(FeatureID.allCases.count == 13)
+    #expect(FeatureID.allCases.count == 14)
     // Reserved lanes exist and round-trip through their rawValue.
     #expect(FeatureID.web.rawValue == "web")
     #expect(FeatureID.database.rawValue == "database")

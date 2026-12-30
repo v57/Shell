@@ -14,6 +14,8 @@ enum FeatureID: String, CaseIterable, Identifiable {
   /// ComponentKit views follow the kit's own motion). First, so it leads the
   /// features list. Also off while the system's Reduce Motion is on.
   case animations
+  /// The sidebar's Recent section: the hosts and notes opened last. Off, nothing opened is noted either.
+  case recent
   case sessions
   case screen
   case ssh
@@ -46,6 +48,7 @@ enum FeatureID: String, CaseIterable, Identifiable {
   var label: String {
     switch self {
     case .animations: return String(localized: "Animations")
+    case .recent: return String(localized: "Recent")
     case .sessions: return String(localized: "Sessions")
     case .screen: return String(localized: "Screen sessions")
     case .ssh: return String(localized: "SSH")
@@ -66,6 +69,7 @@ enum FeatureID: String, CaseIterable, Identifiable {
   var description: String {
     switch self {
     case .animations: return String(localized: "Page, cursor and output animations")
+    case .recent: return String(localized: "Hosts and notes opened last, at the top of the sidebar")
     case .sessions: return String(localized: "Local terminal sessions")
     case .screen: return String(localized: "GNU screen / tmux persistent sessions")
     case .ssh: return String(localized: "SSH connections and remote terminals")
