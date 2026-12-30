@@ -319,6 +319,12 @@ public struct TerminalScreenView: View {
             focused = enabled
             if enabled { AndroidKeyboard.show() } else { AndroidKeyboard.hide() }
           }
+          #else
+          // A disabled view gives up its focus (the quick actions or a sheet over the window): typing goes on in the
+          // terminal once it closes. Granted after the view is enabled again.
+          .onChange(of: isEnabled) { _, enabled in
+            if enabled { DispatchQueue.main.async { focused = true } }
+          }
           #endif
           .onChange(of: size) { _, newSize in
             // The view's size, or the keyboard coming up or going down over it.
