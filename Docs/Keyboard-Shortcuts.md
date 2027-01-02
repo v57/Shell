@@ -1,7 +1,7 @@
 # Keyboard Shortcuts
 
 The menu commands are on the Mac, Linux and Windows. On iPhone and iPad, Shell has no menu commands: use the
-buttons, row menus and **Settings ▸ Actions** instead.
+buttons and row menus instead.
 
 ## Everywhere
 

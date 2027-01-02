@@ -92,8 +92,7 @@ Its menu acts on that one item.
 
 ### Open the panel
 
-The panel is always there for SSH terminals. Besides the folder button, **Settings ▸ Actions ▸ Files Panel ▸ Show** or
-**Hide** shows or hides it, and **Settings ▸ Actions ▸ Navigate Up ▸ Go Up** goes to the parent folder.
+Tap the folder button in an SSH terminal's title bar.
 
 ### The list
 

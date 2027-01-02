@@ -86,8 +86,8 @@ Persistent sessions aren't on Windows: `session`, tmux and screen don't run ther
 - Persistent sessions are listed under the computer's section. Touch and hold (or right-click) one for **Rename…**,
   **Attach** (when no terminal is attached to it) and **Close Session**, which ends the session and anything still
   running in it.
-- To make every new terminal a persistent session, turn on **Settings ▸ Sessions ▸ Always Start Persistent
-  Sessions**.
+- To make every new terminal a persistent session, turn on **Settings ▸ Terminal ▸ Make every terminal
+  persistent**.
 
 On a server, a host's menu has **Persistent Session** (the host must be connected) and **Refresh Sessions**. A
 server's persistent sessions are listed under the host in **Remote**, with **Attach** and **Close Session**.
@@ -106,13 +106,13 @@ Where `session` isn't installed, a new persistent session first asks **Install s
 macOS ends an app's processes when it quits. To keep `session` sessions running after you quit Shell, Shell installs a
 login item for the session daemon.
 
-In **Settings ▸ Sessions**:
+In **Settings ▸ Terminal**:
 
-- **Session Tool** ▸ **Install** downloads the `session` tool to `~/.local/bin`, as **Install** in **Install session?**
+- **Session tool** ▸ **Install…** downloads the `session` tool to `~/.local/bin`, as **Install** in **Install session?**
   does. Shell never downloads it by itself.
-- **Keep Sessions Running After Quit** shows the login item's state, with **Install**, **Update**,
-  **Open Login Items** (when it's off in System Settings), **Start** or **Remove**.
-- **Session Daemon** ▸ **Stop** ends every persistent session. Shell asks first.
+- **Keep running after Shell quits** shows the login item's state, with **Install**, **Update**,
+  **Open Login Items** (when it's off in System Settings), **Start** or **Remove…**.
+- **Session daemon** ▸ **Stop…** ends every persistent session. Shell asks first.
 
 When a session would end with Shell, its terminal shows **This session ends when Shell quits**, with a button to fix
 it (**Keep Running**, **Start** or **Open Login Items**).

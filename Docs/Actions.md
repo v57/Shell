@@ -165,9 +165,10 @@ are v57 apps ([Code](https://github.com/v57/Code/blob/main/docs/README.md),
 
 ### Open the palette
 
-Open **Settings ▸ Actions** and tap **Show** next to **Actions**. Actions run in a server's terminal: with none
+Tap the bolt in a terminal's title bar. Actions run in a server's terminal: with none
 selected, the menu at the top reads **Choose a Terminal**, and actions can't run until you pick one.
 
 ### Make an action from what you typed
 
-Select the terminal, then open **Settings ▸ Actions** and tap **Create** next to **Create Action from Session**.
+Select the terminal, then open **Settings ▸ Features ▸ Actions** and tap **Create…** next to **Create action from
+session**.

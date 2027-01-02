@@ -30,16 +30,16 @@ The scrollback keeps the last 10,000 lines.
 
 ## Animations
 
-With **Animations** on (in **Settings ▸ Features**), new output types itself out while you are at the bottom, and the
-cursor glides. Turn Animations off, or turn on Reduce Motion in your system settings, and output appears at once.
+New output types itself out while you are at the bottom, and the cursor glides. Turn off **Animations** in
+**Settings ▸ Sounds & Motion**, or turn on Reduce Motion in your system settings, and output appears at once.
 
 ## Text size and colours
 
-Change these in **Settings ▸ Appearance**:
+Change these in **Settings ▸ Terminal**:
 
-- **Text Size**: 9 to 24 pt. Open terminals resize and reflow.
-- **Color Scheme**: **System**, **Dark** or **Light**, for the whole app.
-- **Disable Background Colors**: terminals stop drawing character backgrounds, and low-contrast text gets the
+- **Text size**: 9 to 24 pt. Open terminals resize and reflow.
+- **Color scheme**: **System**, **Dark** or **Light**, for the whole app.
+- **Background colors** ▸ **Without**: terminals stop drawing character backgrounds, and low-contrast text gets the
   default text colour.
 
 ## Close a terminal
@@ -87,13 +87,13 @@ Choose **Insert into Terminal…** in the **Shell** menu (Ctrl+E).
 
 <!-- only: mac -->
 
-**Shell ▸ Appearance…** (⇧⌘H) opens **Settings ▸ Appearance**.
+**Shell ▸ Appearance…** (⇧⌘H) opens **Settings ▸ Terminal**.
 
 <!-- /only -->
 
 <!-- only: linux windows -->
 
-**Appearance…** in the **Shell** menu (Ctrl+Shift+H) opens **Settings ▸ Appearance**.
+**Appearance…** in the **Shell** menu (Ctrl+Shift+H) opens **Settings ▸ Terminal**.
 
 <!-- /only -->
 
@@ -144,8 +144,8 @@ terminal, use **Insert into Terminal**.
 
 ### Insert text
 
-Open **Settings ▸ Actions** and tap **Insert…** next to **Insert into Terminal**.
+Open **Settings ▸ Terminal** and tap **Insert…** next to **Insert text**.
 
 ### Appearance
 
-**Settings ▸ Actions ▸ Appearance ▸ Show** opens **Settings ▸ Appearance**.
+The appearance is in **Settings ▸ Terminal**.

@@ -8,20 +8,21 @@ The first time you open Shell, it shows **Choose your features**. Each feature h
 
 | Feature | What it does |
 |---|---|
-| **Animations** | Page, cursor and output animations |
-| **Recent** | Hosts and notes opened last, at the top of the sidebar |
-| **Sessions** | Local terminal sessions |
-| **Screen sessions** | GNU screen / tmux persistent sessions |
-| **SSH** | SSH connections and remote terminals |
-| **Notes** | Encrypted notes |
-| **History** | Local command history |
-| **Actions** | Saved commands and actions |
-| **Smart Actions** | Per-directory project actions |
-| **Monitoring** | Live CPU / GPU / wattage stats |
-| **Files** | Files panel and file browsing |
-| **Authorized Keys** | SSH authorized keys |
-| **Web** | In-app web sessions |
-| **Database** | Database connections |
+| **Recent** | The servers and notes you opened last |
+| **Sessions** | The terminals open on this computer, in a list |
+| **Monitoring** | How busy this computer is: CPU, GPU and power |
+| **History** | The commands you ran on this computer |
+| **Persistent Sessions** | Terminals that go on after you close their window |
+| **Remote** | Open a terminal on your servers, over SSH |
+| **Web** | Web pages, in tabs beside your terminals |
+| **Databases** | Look into your databases, beside the terminal |
+| **Notes** | Encrypted notes, beside your terminals |
+| **Smart Actions** | Buttons that build, test or run the folder you're in |
+| **Files** | The files in the folder your terminal is in |
+| **Actions** | Commands you save once and run with a click |
+| **Authorized Keys** | Whose keys may sign in to your servers |
+
+iPhone and iPad have no terminals of their own, so they list the ones about servers, web pages, databases and notes.
 
 Turn off what you don't need, then choose **Continue**. The welcome doesn't show again. You can change your choice any
 time in **Settings ▸ Features**. A feature you turn off is hidden and stops its background work. Its data is kept,
@@ -74,7 +75,7 @@ shows in the others.
 Some things stay on the device where you made them: web pages, actions, appearance and feature choices, and local
 history.
 
-To keep everything on this device, turn off **Use iCloud** in **Settings ▸ Privacy**. See
+To keep everything on this device, turn off **Use iCloud** in **Settings ▸ iCloud**. See
 [Privacy and Security](Privacy-and-Security.md).
 
 ## On the Mac

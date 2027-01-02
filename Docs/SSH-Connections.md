@@ -18,8 +18,6 @@ sign in. Hosts are shared with the other v57 apps through the vault.
 
 **Connect** stays disabled until there is a host, a user and a valid port, and for **Password** a password.
 
-You can also open the sheet from **Settings ▸ Actions ▸ New Connection ▸ New…**.
-
 ## Add fallback addresses
 
 A server can have more than one address, for example its name at home and its address on another network.
@@ -87,7 +85,7 @@ On Linux and Windows there is no Secure Enclave: the key is sealed to your user 
 Windows' data protection, or under a key in Linux's Secret Service), and it signs without asking.
 
 To copy the public key: **Copy Public Key** in a host's menu, **Copy** in the New Connection sheet, or
-**Settings ▸ Actions ▸ SSH Public Key ▸ Copy**.
+**Settings ▸ Features ▸ Remote ▸ SSH public key ▸ Copy**.
 
 ## When the connection drops
 

@@ -6,13 +6,13 @@ Shell never contacts a server on its own. Everything it sends goes to a place yo
 
 | What | Where it goes | When |
 |---|---|---|
-| SSH connections | The server you connect to | When you open a terminal, the Files panel, Authorized Keys, or a database or web page through a server. A dropped connection you opened dials again on its own. |
+| SSH connections | The server you connect to | When you open a terminal, the Files panel, Authorized Keys, or a database, a web page or an action that goes through a server. A dropped connection you opened dials again on its own. |
 | Database connections | The database, directly or through your server over SSH | When you open the connection |
 | Web pages | The site, or your server through an SSH tunnel | When you open the page |
 | Images in notes | The image's server | Only after you tap **Load Images** for that note. Without cookies; loaded images are kept in a cache on this device. |
-| The vault: hosts, database connections, host keys, device keys, accounts, notes, saved passwords | Your iCloud (iCloud and iCloud Keychain) | On Apple devices, while **Use iCloud** is on (**Settings ▸ Privacy**). Everything is encrypted before it leaves the device. |
-| Update check and download (Mac, Linux, Windows) | Shell's releases on GitHub | When you choose **Check for Updates…**, or once a day if you turn on **Check for Updates Automatically**. It is off until you turn it on. |
-| The `session` tool (Mac, Linux; on Windows only for a server) | GitHub, from this computer or from the server it is for | Only when you tap **Install** in **Install session?**, or next to **Session Tool** in **Settings ▸ Sessions** (Mac). |
+| The vault: hosts, database connections, host keys, device keys, accounts, notes, saved passwords | Your iCloud (iCloud and iCloud Keychain) | On Apple devices, while **Use iCloud** is on (**Settings ▸ iCloud**). Everything is encrypted before it leaves the device. |
+| Update check and download (Mac, Linux, Windows) | Shell's releases on GitHub | When you choose **Check for Updates…**, or once a day if you turn on **Check for updates automatically** in **Settings ▸ About**. It is off until you turn it on. |
+| The `session` tool (Mac, Linux; on Windows only for a server) | GitHub, from this computer or from the server it is for | Only when you tap **Install** in **Install session?**, or next to **Session tool** in **Settings ▸ Terminal** (Mac). |
 | DuckDB (Mac) | Its download | Only when you choose to download it from a database page. |
 | A project's packages (Mac) | The hosts an Xcode project's Swift packages come from | Only when you run a smart action such as **Build** or **Run**. A terminal entering a project folder lists its schemes without fetching anything. |
 | Apple's notary service and App Store Connect (Mac) | Apple | When you open the Notarization sheet, notarize an app or upload one. |
@@ -82,12 +82,12 @@ through a tunnel next to pages that hold a sign-in.
 Every feature can be turned off in **Settings ▸ Features**. A feature that's off is hidden and stops its background
 work.
 
-To keep your data on this device only, turn off **Use iCloud** in **Settings ▸ Privacy**. This applies to every v57
+To keep your data on this device only, turn off **Use iCloud** in **Settings ▸ iCloud**. This applies to every v57
 app on the device.
 
 ## Linux and Windows
 
-- There is no iCloud: the vault stays on this computer, and **Settings ▸ Privacy** says so.
+- There is no iCloud: the vault stays on this computer, and **Settings ▸ iCloud** says so.
 - Shell keeps its secrets, such as saved passwords, in the system's password store: the Windows Credential Manager,
   or the Secret Service (your login keyring) on Linux. Your other programs can ask for them there, as with other
   secrets in those stores.

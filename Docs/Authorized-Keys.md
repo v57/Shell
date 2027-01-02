@@ -12,8 +12,8 @@ Touch and hold (or right-click) a server in **Remote** and choose **Authorized K
 opens with the server's name and connects to it (**Connecting…**). If you haven't accepted the server's key yet, Shell
 asks first, before it sends anything.
 
-On the Mac, Linux and Windows, **Authorized Keys** in a local terminal's menu, and
-**Settings ▸ Actions ▸ Authorized Keys ▸ Show**, open the panel for this computer: the keys that can sign in to it.
+On the Mac, Linux and Windows, **Authorized Keys** in a local terminal's menu opens the panel for this computer: the keys
+that can sign in to it.
 The panel names it **This Mac**, **This Computer** (Linux) or **This PC** (Windows).
 
 ## Add or remove a key
