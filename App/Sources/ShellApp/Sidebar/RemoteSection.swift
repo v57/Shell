@@ -22,7 +22,7 @@ struct RemoteSectionView: View {
   /// The saved SSH connection currently being edited (opens the edit sheet).
   @State private var editingConfig: SSHConfig?
 
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   var body: some View {
     sectionContent
@@ -36,7 +36,7 @@ struct RemoteSectionView: View {
   /// This section's card; the gate is the section's own.
   @ViewBuilder
   private var sectionContent: some View {
-    if flags.isEnabled(.ssh) {
+    if flags.isOn(.ssh) {
       let online = model.connections.filter { model.sessionID(for: $0) != nil }.count
       let offline = model.connections.count - online
       KitSection("Remote", systemImage: "globe", hue: .blue, isExpanded: .expanded(collapsed: $remoteCollapsed)) {
@@ -101,7 +101,7 @@ private struct SSHConfigGroup: View {
   /// database rename sheet and the filter.
   let state: SidebarState
   let onEdit: (SSHConfig) -> Void
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   /// The host's sub-rows pass the filter by their own name, or all of them when
   /// the host's name matches.
@@ -196,18 +196,18 @@ private struct SSHConfigGroup: View {
         // right-click menu even when the connection is closed. A web session
         // opens IMMEDIATELY (no setup sheet) with the URL field empty — the
         // user types the host's address and the page names itself.
-        if flags.isEnabled(.web) {
+        if flags.isOn(.web) {
           Button("Web Session", systemImage: "globe") {
             model.openNewWebSession(on: config)
           }
         }
-        if flags.isEnabled(.database) {
+        if flags.isOn(.database) {
           Button("Database", systemImage: "cylinder.split.1x2") {
             model.newDatabaseConnection(through: config)
           }
         }
         #if os(macOS) || os(Windows) || os(Linux)
-        if flags.isEnabled(.screen) {
+        if flags.isOn(.screen) {
           Button("Persistent Session", systemImage: "shield.fill") {
             model.createRemoteScreenSession(on: config)
           }
@@ -223,7 +223,7 @@ private struct SSHConfigGroup: View {
         Divider()
         Button("Edit…") { onEdit(config) }
         Button("Copy Public Key") { model.copyPublicKey() }
-        if flags.isEnabled(.authorizedKeys) {
+        if flags.isOn(.authorizedKeys) {
           Button("Authorized Keys", systemImage: "key.2.on.ring") {
             model.showAuthorizedKeys(for: .ssh(config))
           }
@@ -243,7 +243,7 @@ private struct SSHConfigGroup: View {
 private struct SSHConfigRow: View {
   @Environment(AppModel.self) private var model
   let config: SSHConfig
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   var body: some View {
     let isConnected = model.sessionID(for: config) != nil
@@ -260,15 +260,15 @@ private struct SSHConfigRow: View {
         // Trailing + menu: create an ssh-tunnelled Web/Database session for
         // this connected host. Visible only while connected, items gated by
         // their feature flag. A web session opens immediately (no sheet).
-        if flags.isEnabled(.web) || flags.isEnabled(.database) {
+        if flags.isOn(.web) || flags.isOn(.database) {
           KitMenuButton("New Session for This Host", systemImage: "plus", style: .button) {
-            if flags.isEnabled(.web) {
+            if flags.isOn(.web) {
               Button("Web Session", systemImage: "globe") {
                 model.openNewWebSession(on: config)
               }
               .kitMenuPreview("Opens a web page through \(config.displayName).")
             }
-            if flags.isEnabled(.database) {
+            if flags.isOn(.database) {
               Button("Database", systemImage: "cylinder.split.1x2") {
                 model.newDatabaseConnection(through: config)
               }

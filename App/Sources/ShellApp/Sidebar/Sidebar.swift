@@ -80,14 +80,14 @@ struct SidebarView: View {
       #endif
     } bottomBar: {
       #if os(macOS) || os(Windows) || os(Linux)
-      if FeatureFlagsStore.shared.isEnabled(.sessions) {
+      if KitFeatures<FeatureID>.shared.isOn(.sessions) {
         Button("New Terminal", systemImage: "terminal") { model.newTerminal() }
           .kitHelp("New terminal")
       }
       #else
       Button("Settings", systemImage: "gearshape") { model.showingSettings = true }
       // No terminals of its own here: a new one starts with a host.
-      if FeatureFlagsStore.shared.isEnabled(.ssh) {
+      if KitFeatures<FeatureID>.shared.isOn(.ssh) {
         Button("New SSH Connection", systemImage: "plus") { model.showingNewConnection = true }
           .kitHelp("New SSH connection")
       }
@@ -202,14 +202,13 @@ private struct RunningSectionView: View {
 
   @KitStorage("sidebar.running.collapsed") private var runningCollapsed = false
 
-  private var flags: FeatureFlagsStore { .shared }
-
   private var runs: [TerminalSession] {
     model.actionSessions.filter { state.matches(model.actionSpec(for: $0)?.action.name ?? "Action") }
   }
 
   var body: some View {
-    if flags.isEnabled(.actions), !runs.isEmpty {
+    // Your actions' runs and the smart actions': each kind's end with its feature.
+    if !runs.isEmpty {
       // A folder sync waiting for Apply isn't running: it's waiting for the user, and says so.
       let waiting = runs.filter(\.isAwaitingApply).count
       let running = runs.filter(\.isActionRunning).count - waiting

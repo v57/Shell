@@ -19,6 +19,7 @@ import AppKit
 struct DetachDetailView: View {
   @Environment(AppModel.self) private var model
   let itemID: UUID
+  @Environment(\.dismissWindow) private var dismissWindow
   /// Whether this detached window stays above other apps. Kept per window, so
   /// one detached session's always-on-top flag never leaks to another.
   @State private var isAlwaysOnTop = false
@@ -44,6 +45,10 @@ struct DetachDetailView: View {
       // The kit's toolbar, as in the main window: the item's title and tools,
       // and Always on Top on the Mac. Database's pages have their own.
       .kitToolbar(title.title, isPresented: !isDatabase, title: { title.view }, tools: { tools })
+      // Its feature went off: the window goes with it, as the item's row does.
+      .onChange(of: isOff, initial: true) { _, isOff in
+        if isOff { dismissWindow(id: "detach", value: itemID) }
+      }
       .onDisappear {
         // Closing the detached window/scene returns the item to the main
         // window (and deletes it if it was an empty note). Only runs on a
@@ -89,6 +94,14 @@ struct DetachDetailView: View {
         systemImage: "rectangle.dashed", title: "Item Closed",
         message: "This session or note is no longer available.")
     }
+  }
+
+  /// Whether the item belongs to a feature that is off. (One that closed with its feature has no kind any more, and
+  /// `featuresChanged` noted it.)
+  private var isOff: Bool {
+    if let session = model.session(itemID) { return !model.isShown(session) }
+    if model.note(itemID) != nil { return !KitFeatures<FeatureID>.shared.isOn(.notes) }
+    return model.closedDetachedIDs.contains(itemID)
   }
 
   /// Whether the window shows a database (its pages bring their own toolbar).

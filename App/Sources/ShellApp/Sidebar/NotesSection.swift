@@ -12,14 +12,14 @@ struct NotesSectionView: View {
   /// Collapse state for this section, persisted across launches.
   @KitStorage("sidebar.notes.collapsed") private var notesCollapsed = false
 
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   private var notes: [NotesStore.NoteSummary] {
     model.notes.notes.filter { state.matches(model.notes.title(for: $0.id)) }
   }
 
   var body: some View {
-    if flags.isEnabled(.notes) {
+    if flags.isOn(.notes) {
       let count = model.notes.notes.count
       KitSection("Notes", systemImage: "doc.text", hue: .orange, isExpanded: .expanded(collapsed: $notesCollapsed)) {
         ForEach(notes) { note in

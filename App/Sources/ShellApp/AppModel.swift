@@ -83,9 +83,13 @@ final class AppModel {
     }
   }
   
-  /// The feature-flag source of truth. Background surfaces and probes read
-  /// `isEnabled(_:)` from here so a disabled feature never spawns work.
-  private var features: FeatureFlagsStore { .shared }
+  /// Which features are on. Background surfaces and probes read `isOn(_:)`
+  /// from here so a disabled feature never spawns work.
+  private var features: KitFeatures<FeatureID> { .shared }
+  /// The features that were on at the last look, to act on what changed (`followFeatures`).
+  @ObservationIgnored private var featuresOn: Set<FeatureID> = []
+  /// What was selected as its feature went off: selected again when it's back, if nothing else is.
+  @ObservationIgnored private var selectionBeforeOff: Selection?
   
   var sessions: [TerminalSession] = []
   var selection: Selection? {
@@ -168,7 +172,8 @@ final class AppModel {
   private(set) var webSessionRuntimes: [UUID: WebSessionRuntime] = [:]
   /// Encrypted local-session history. Active captures remain in memory until
   /// their terminal closes or the app terminates.
-  var history = HistoryStore(fileURL: ScreenshotDemo.isOn ? ScreenshotDemo.historyFile : nil)
+  var history = HistoryStore(
+    fileURL: ScreenshotDemo.isOn ? ScreenshotDemo.historyFile : nil, loads: KitFeatures<FeatureID>.shared.isOn(.history))
   var historyMode = false
   /// The actions overlay (⌘R) and the New Action sheet.
   var showingActions = false
@@ -223,6 +228,8 @@ final class AppModel {
   /// Mutated by detach/reattach and published via @Observable, so
   /// ContentView/SidebarView re-render when an item is detached or returned.
   var detachedIDs: Set<UUID> = []
+  /// Those whose session closed as its feature went off: their windows close too.
+  private(set) var closedDetachedIDs: Set<UUID> = []
 
   #if os(macOS)
   /// The app's primary window (the one hosting ContentView). The ⌘W key
@@ -241,9 +248,6 @@ final class AppModel {
   private var sessionCommands: [UUID: [SubmittedCommand]] = [:]
   private var localHistoryDrafts: [UUID: LocalHistoryDraft] = [:]
   private var selectionBeforeHistory: Selection?
-  /// The `.notes` flag as last seen, to act only when it flips (reactivity
-  /// re-arms on every observed flag change).
-  private var notesFeatureEnabled = false
 
   #if os(macOS) || os(Windows) || os(Linux)
   /// Project detection over the active directory with Code's CodeActions,
@@ -262,11 +266,6 @@ final class AppModel {
   /// clears) so an in-flight background scan from a previous directory is
   /// discarded as stale instead of overwriting newer results.
   private var smartActionsGeneration = 0
-  /// The Smart Actions flag value at the last reactivity pass. Tracks the
-  /// ON↔OFF transition so a flip re-runs `refreshSmartActions` — clearing the
-  /// toolbar instantly on OFF and repopulating it on ON, without requiring a
-  /// session switch.
-  private var smartActionsEnabled = false
   /// In-memory display state per canonical directory path, published
   /// synchronously when a session switch revisits the directory — avoids
   /// waiting on the encrypted cache read (Secure Enclave round-trip) that
@@ -304,9 +303,9 @@ final class AppModel {
     var capture: TerminalHistoryCapture
   }
 
-  /// Opens Settings › Appearance (Shell menu: Appearance… ⌘⇧H).
+  /// Opens Settings › Terminal (Shell menu: Appearance… ⌘⇧H).
   func showAppearanceSettings() {
-    UserDefaults.standard.set(SettingsView.appearancePane, forKey: SettingsView.paneKey)
+    UserDefaults.standard.set(SettingsView.terminalPane, forKey: SettingsView.paneKey)
     showingSettings = true
   }
 
@@ -421,12 +420,8 @@ final class AppModel {
     personalDatabases = databases
     databaseWindow = WindowModel(app: databases)
     DatabaseUI.accent = .accentColor
-    // Notes gating must not read `self` here (stored properties are still
-    // being initialized); read the flag first, wire `notes`, then publish it.
     // Notes are the ones the v57 apps share (Markdown keeps them as files).
-    let notesFlag = FeatureFlagsStore.shared.isEnabled(.notes)
     notes = NotesStore()
-    notesFeatureEnabled = notesFlag
     // Hosts and connections saved by builds before the vault move into it once (never into the
     // screenshot demo's store).
     if !ScreenshotDemo.isOn, !ReviewRecording.isOn { LegacyImport.run(configs: connectionStore, databases: databaseStore) }
@@ -434,22 +429,17 @@ final class AppModel {
     // Publish this device's identity key to iCloud (no-op when the Secure
     // Enclave key is unreachable, e.g. locked screen — retried when the
     // authorized-keys panel opens). Part of the Authorized Keys feature.
-    if features.isEnabled(.authorizedKeys), !ScreenshotDemo.isOn, !ReviewRecording.isOn {
+    if features.isOn(.authorizedKeys), !ScreenshotDemo.isOn, !ReviewRecording.isOn {
       deviceKeys.publishThisDevice()
     }
+    featuresOn = Set(FeatureID.allCases.filter(features.isOn))
     #if os(macOS) || os(Windows) || os(Linux)
-    smartActionsEnabled = features.isEnabled(.smartActions)
-    // Start (or leave stopped) the Screen feature's pollers to match the flag.
-    configureGatedBackgroundWork()
-    #if os(macOS)
-    sessionAgent.refresh()
-    #endif
-    // React to runtime feature-flag flips (start/stop pollers, re-probe).
-    startFeatureFlagReactivity()
+    // Start (or leave stopped) the persistent sessions' lists to match.
+    configurePersistentSessions()
     // Start with a local terminal so the window is never empty, unless
     // Sessions is off (no shell may be spawned then). iOS has no local
     // terminals — it starts with just the sidebar (SSH + notes).
-    if features.isEnabled(.sessions) {
+    if features.isOn(.sessions) {
       // Not the user's click, so it asks nothing.
       newTerminal(offersInstall: false)
     }
@@ -458,57 +448,174 @@ final class AppModel {
     if !ScreenshotDemo.isOn { reopenLinkedFiles() }
     #endif
     #endif
+    followFeatures()
   }
 
   #if os(macOS) || os(Windows) || os(Linux)
-  /// Starts or stops the Screen feature's background pollers to match the
-  /// current feature flag. Idempotent; safe to call at any time.
-  private func configureGatedBackgroundWork() {
+  #if DEBUG
+  /// How many sessions are captured for the history now (`FeatureDriver`).
+  var historyCaptures: Int { localHistoryDrafts.count }
+  #endif
+
+  /// Starts the persistent sessions' lists while their feature is on, stops them while it's off. Idempotent.
+  private func configurePersistentSessions() {
     // The monitor lists the Mac's real screen/tmux sessions: never in the screenshot demo.
-    if features.isEnabled(.screen), !ScreenshotDemo.isOn || ScreenshotDemo.flag("--persistent-sessions") {
+    if features.isOn(.screen), !ScreenshotDemo.isOn || ScreenshotDemo.flag("--persistent-sessions") {
       screenMonitor.onListed = { [weak self] in self?.adoptSessionClients() }
       screenMonitor.start()
+      #if os(macOS)
+      sessionAgent.refresh()
+      #endif
     } else {
       screenMonitor.stop()
+      remoteScreenScanner.stop()
     }
-  }
-
-  /// Re-applies the gated background configuration whenever any flag we gate
-  /// on flips, and refreshes Smart Actions when that flag flips. Uses
-  /// `withObservationTracking` so we do not touch the store's persistence
-  /// layer (a dependency); each observed flip re-arms the observation.
-  private func startFeatureFlagReactivity() {
-    withObservationTracking {
-      // Read the flags we gate on so any flip re-arms the observation.
-      // `screen` is consumed via configureGatedBackgroundWork().
-      _ = features.isEnabled(.screen)
-      let smart = features.isEnabled(.smartActions)
-      let notes = features.isEnabled(.notes)
-      configureGatedBackgroundWork()
-      // Smart Actions ON↔OFF flip: re-run the refresh so the toolbar clears
-      // instantly on OFF and repopulates on ON, without a session switch.
-      // (refreshSmartActions itself short-circuits to empty when disabled and
-      // republishes the memo when enabled.)
-      if smart != smartActionsEnabled {
-        smartActionsEnabled = smart
-        refreshSmartActions(for: smartActionDirectory)
-      }
-      configureNotesGating(notesEnabled: notes)
-    } onChange: { [weak self] in
-      Task { @MainActor [weak self] in
-        self?.startFeatureFlagReactivity()
-      }
-    }
-  }
-
-  /// Follows the `.notes` flag: the Notes section and commands are gated on it,
-  /// and turning it on re-reads the notes.
-  private func configureNotesGating(notesEnabled: Bool) {
-    guard notesEnabled != notesFeatureEnabled else { return }
-    notesFeatureEnabled = notesEnabled
-    if notesEnabled { notes.refreshOnActivation() }
   }
   #endif
+
+  // MARK: - Features
+
+  /// Calls `featuresChanged` whenever a feature comes on or goes off, by whatever turned it: the settings' switches,
+  /// their Undo, or a feature it needs.
+  private func followFeatures() {
+    let now = withObservationTracking {
+      Set(FeatureID.allCases.filter(features.isOn))
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in self?.followFeatures() }
+    }
+    guard now != featuresOn else { return }
+    let before = featuresOn
+    featuresOn = now
+    featuresChanged(off: before.subtracting(now), on: now.subtracting(before))
+  }
+
+  /// The one owner of what a feature's switch does besides hiding it: what was open closes, its background work stops,
+  /// and both start again when it's back. Its data is never touched.
+  private func featuresChanged(off: Set<FeatureID>, on: Set<FeatureID>) {
+    // The terminals themselves go on while Sessions is off; what is on screen is let go below.
+    if off.contains(.history) {
+      historyMode = false
+      selectionBeforeHistory = nil
+      localHistoryDrafts = [:]
+    }
+    #if os(macOS) || os(Windows) || os(Linux)
+    if off.contains(.screen) {
+      sessionInstallOffer = nil
+      // A terminal `session` was started in is a plain terminal again.
+      for id in adoptedSessionClients where sessionKinds[id] != nil { sessionKinds[id] = .local }
+      adoptedSessionClients = []
+      configurePersistentSessions()
+    }
+    if off.contains(.smartActions) {
+      notarizationSetup = nil
+      currentSmartActionByDirectory = [:]
+    }
+    #endif
+    if off.contains(.ssh) { showingNewConnection = false }
+    if off.contains(.web) { editingWebSession = nil }
+    if off.contains(.actions) {
+      showingActions = false
+      showingNewAction = false
+    }
+    if off.contains(.authorizedKeys) { showingAuthorizedKeys = false }
+    if off.contains(.notes) { notes.flush() }
+
+    let shown = selection
+    if let shown, featuresNeeded(by: shown).contains(where: off.contains) { selection = nil }
+    for session in sessions where Self.closes(kind(of: session), turnedOff: off) {
+      if isDetached(session.id) { closedDetachedIDs.insert(session.id) }
+      removeSession(session.id)
+    }
+    if off.contains(.database) {
+      databaseWindow.showsNewConnection = false
+      databaseWindow.editingProfileID = nil
+      databaseWindow.selection = nil
+      // Those of the accounts shown before, too.
+      for model in [databases] + accountStores.values.map(\.databases) {
+        Task { @MainActor in await model.disconnectAll() }
+      }
+    }
+    // A closed session hands the selection to the last one: not when that is out of the list as well.
+    if let shown = selection, featuresNeeded(by: shown).contains(where: { !features.isOn($0) }) { selection = nil }
+    if selection == nil, let shown, !off.isEmpty { selectionBeforeOff = shown }
+
+    if on.contains(.history) {
+      history.loadIfNeeded()
+      for session in sessions where Self.isArchived(kind(of: session)) { startHistoryDraft(of: session) }
+    }
+    #if os(macOS) || os(Windows) || os(Linux)
+    if on.contains(.screen) {
+      configurePersistentSessions()
+      refreshRemoteScreenSessions()
+    }
+    if off.contains(.smartActions) || on.contains(.smartActions) { refreshSmartActions(for: smartActionDirectory) }
+    #endif
+    if on.contains(.notes) { notes.refreshOnActivation() }
+    if on.contains(.database) { databaseStore.refreshOnActivation() }
+    if on.contains(.authorizedKeys), !ScreenshotDemo.isOn, !ReviewRecording.isOn { deviceKeys.publishThisDevice() }
+    if !on.isEmpty, let hidden = selectionBeforeOff, featuresNeeded(by: hidden).allSatisfy(features.isOn) {
+      selectionBeforeOff = nil
+      if selection == nil, isThere(hidden) { selection = hidden }
+    }
+  }
+
+  /// The features an item of the sidebar needs: with one of them off it isn't shown.
+  func featuresNeeded(by selection: Selection) -> [FeatureID] {
+    switch selection {
+    case .session(let id): session(id).map { Self.featuresNeeded(by: kind(of: $0)) } ?? []
+    case .ssh: [.ssh]
+    case .screen: [.screen]
+    case .web: [.web]
+    case .database, .databaseItem: [.database]
+    case .note: [.notes]
+    case .history: [.history]
+    case .openedFile: []
+    }
+  }
+
+  static func featuresNeeded(by kind: ConnectionKind) -> [FeatureID] {
+    switch kind {
+    case .local: [.sessions]
+    case .screen(let info): info.isRemote ? [.screen, .ssh] : [.screen]
+    case .ssh: [.ssh]
+    case .action(let spec): [spec.isSmart ? .smartActions : .actions]
+    case .web: [.web]
+    case .database: [.database]
+    }
+  }
+
+  /// Whether a session ends as its feature goes off. A local terminal doesn't: what runs in it goes on, out of the
+  /// list. A persistent session's terminal does, and the session itself keeps running.
+  static func closes(_ kind: ConnectionKind, turnedOff off: Set<FeatureID>) -> Bool {
+    kind != .local && featuresNeeded(by: kind).contains(where: off.contains)
+  }
+
+  /// The sessions whose work would end if `feature` (and what needs it) went off: connected servers and runs under
+  /// way. The settings ask first.
+  func sessionsEnding(with feature: FeatureID) -> [TerminalSession] {
+    let off = Set(FeatureID.allCases.filter { $0 == feature || $0.needs.contains(feature) })
+    return sessions.filter { session in
+      let kind = kind(of: session)
+      guard Self.closes(kind, turnedOff: off) else { return false }
+      switch kind {
+      case .ssh: return session.connectionState == .connected
+      case .action: return session.isActionRunning
+      // A persistent session goes on without its terminal; a page and a database are opened again.
+      case .local, .screen, .web, .database: return false
+      }
+    }
+  }
+
+  /// Whether a selection still names something.
+  private func isThere(_ selection: Selection) -> Bool {
+    switch selection {
+    case .session(let id): session(id) != nil
+    case .note(let id): note(id) != nil
+    case .history(let id): historySession(id) != nil
+    // The others open what they name, and a table needs its connection.
+    case .ssh, .screen, .web, .database, .databaseItem, .openedFile: false
+    }
+  }
 
   /// The live session with `id`, if it is open — one pass over `sessions`
   /// (the only collection that can hold it).
@@ -705,7 +812,9 @@ final class AppModel {
       deleteNote(id)
       return
     }
-    selection = selection(forItemID: id)
+    let item = selection(forItemID: id)
+    // Its feature went off, which closed the window.
+    if featuresNeeded(by: item).allSatisfy(features.isOn), isThere(item) { selection = item }
   }
   
   /// The app-side kind of a session. Registered at creation, dropped on
@@ -828,7 +937,8 @@ final class AppModel {
   /// plain local terminal. `directory` starts its shell there.
   /// `offersInstall`: see `createScreenSession`.
   func newTerminal(in directory: String? = nil, offersInstall: Bool = true) {
-    if alwaysPersistentSessions && features.isEnabled(.screen) {
+    guard features.isOn(.sessions) else { return }
+    if alwaysPersistentSessions && features.isOn(.screen) {
       createScreenSession(in: directory, offersInstall: offersInstall)
     } else {
       addLocalTerminal(in: directory)
@@ -1048,7 +1158,7 @@ final class AppModel {
   /// host (`persistentSessions(on:)`).
   var remoteScreenSessions: [ScreenSessionInfo] {
     // A disabled Screen feature never scans, so publish an empty list.
-    guard features.isEnabled(.screen) else { return [] }
+    guard features.isOn(.screen) else { return [] }
     return remoteScreenScanner.sessions
   }
 
@@ -1056,7 +1166,7 @@ final class AppModel {
   /// those open in a terminal here that no listing has yet (a new `session` starts after the listing its terminal
   /// asks for), or that none can have any more (the host's other terminals are closed).
   func persistentSessions(on config: SSHConfig?) -> [ScreenSessionInfo] {
-    guard features.isEnabled(.screen) else { return [] }
+    guard features.isOn(.screen) else { return [] }
     var shown =
       config == nil ? screenMonitor.sessions : remoteScreenSessions.filter { $0.remoteOrigin?.sshConfigID == config?.id }
     for session in sessions {
@@ -1075,7 +1185,7 @@ final class AppModel {
   func refreshRemoteScreenSessions() {
     // A remote scan dials every connected SSH host — background work that
     // must not run while the Screen feature is disabled.
-    guard features.isEnabled(.screen) else { return }
+    guard features.isOn(.screen) else { return }
     remoteScreenScanner.scan(using: self)
   }
   #endif
@@ -1162,7 +1272,7 @@ final class AppModel {
   /// disabled this is the sidebar's "Refresh Sessions" action; attach/close
   /// events still refresh their own lists on top of this.
   func refreshPersistentSessions() {
-    guard features.isEnabled(.screen) else { return }
+    guard features.isOn(.screen) else { return }
     screenMonitor.refresh()
     refreshRemoteScreenSessions()
   }
@@ -1172,7 +1282,7 @@ final class AppModel {
   /// with the host's `session` tool when it has one, else (once
   /// `sessionInstallOffer` was answered) with tmux or screen.
   func createRemoteScreenSession(on config: SSHConfig, offersInstall: Bool = true) {
-    guard features.isEnabled(.screen),
+    guard features.isOn(.screen),
           let transport = liveSSHTransport(for: config) else { return }
     transport.runCommand(ScreenSessionsParser.sessionListCommand, terminal: false) { [weak self] result in
       Task { @MainActor [weak self] in
@@ -1338,8 +1448,16 @@ final class AppModel {
     let showsClosedDatabase: Bool =
       if case .databaseItem(let item) = selection { item.connectionID == databaseID } else { false }
     if selection == .session(id) || showsClosedDatabase {
-      selection = sessions.last.map { .session($0.id) }
+      selection = lastShownSession.map { .session($0.id) }
     }
+  }
+
+  /// The newest session the sidebar lists: what the page falls back to. One whose feature is off runs unseen.
+  private var lastShownSession: TerminalSession? { sessions.last(where: isShown) }
+
+  /// Whether the features a session belongs to are on.
+  func isShown(_ session: TerminalSession) -> Bool {
+    Self.featuresNeeded(by: kind(of: session)).allSatisfy(features.isOn)
   }
 
   /// Terminates every running action session shown in the sidebar's Running
@@ -1669,7 +1787,7 @@ final class AppModel {
         (info.isRemote
         ? remoteScreenSessions.filter { $0.remoteOrigin?.sshConfigID == info.remoteOrigin?.sshConfigID }
         : screenMonitor.sessions).filter { $0.name != info.name }
-    case .local where alwaysPersistentSessions && features.isEnabled(.screen):
+    case .local where alwaysPersistentSessions && features.isOn(.screen):
       candidates = screenMonitor.sessions
     default:
       return nil
@@ -1724,7 +1842,7 @@ final class AppModel {
   /// Without the `session` tool it first offers to install it (`sessionInstallOffer`), unless `offersInstall` is
   /// false: the session isn't the user's own request, or the offer was answered.
   func createScreenSession(in directory: String? = nil, offersInstall: Bool = true) {
-    guard features.isEnabled(.screen) else { return }
+    guard features.isOn(.screen) else { return }
     if offersInstall, ScreenSessionsMonitor.sessionPath() == nil {
       let place = SessionInstallOffer.Place.thisComputer(directory: directory)
       if place.isOffered {
@@ -1824,7 +1942,7 @@ final class AppModel {
       removeSession(session.id)
     }
     if selection == .ssh(config.id) {
-      selection = sessions.last.map { .session($0.id) }
+      selection = lastShownSession.map { .session($0.id) }
     }
     SSHKeychain.deletePassword(account: config.passwordAccount)
   }
@@ -2086,19 +2204,18 @@ final class AppModel {
 
   // MARK: - Public keys
   
-  /// Copies the Secure Enclave key's public key (OpenSSH authorized_keys
-  /// line) to the pasteboard. Generates the key on first use.
+  /// Copies this device's public key (`publicKeyLine`) to the pasteboard.
   func copyPublicKey() {
-    do {
-      let key = try SSHKeychain.loadOrCreateDefaultKey()
-      let profile = Vaults.shared.profile(for: Vaults.shared.account(id: vault.accountID) ?? .personal)
-      let line = SSHKeychain.publicKeyOpenSSHLine(for: key, comment: AuthorizedKeysView.deviceKeyComment(profile))
-      KitPasteboard.copy(line)
-    } catch {
-      publicKeyError = error.localizedDescription
-    }
+    do { KitPasteboard.copy(try publicKeyLine()) } catch { publicKeyError = error.localizedDescription }
   }
-  
+
+  /// The Secure Enclave key's public key as an OpenSSH authorized_keys line. Generates the key on first use.
+  func publicKeyLine() throws -> String {
+    let key = try SSHKeychain.loadOrCreateDefaultKey()
+    let profile = Vaults.shared.profile(for: Vaults.shared.account(id: vault.accountID) ?? .personal)
+    return SSHKeychain.publicKeyOpenSSHLine(for: key, comment: AuthorizedKeysView.deviceKeyComment(profile))
+  }
+
   func publicKeyFingerprint() -> String? {
     guard let key = try? SSHKeychain.loadOrCreateDefaultKey() else { return nil }
     return SSHKeychain.publicKeyFingerprint(for: key)
@@ -2131,7 +2248,7 @@ final class AppModel {
       if case .session(let previous) = selectionBeforeHistory, session(previous) != nil {
         selection = .session(previous)
       } else {
-        let fallback = sessions.first { kind(of: $0) == .local } ?? sessions.last
+        let fallback = sessions.first { kind(of: $0) == .local } ?? lastShownSession
         selection = fallback.map { .session($0.id) }
       }
       selectionBeforeHistory = nil
@@ -2158,6 +2275,7 @@ final class AppModel {
   }
 
   func replayHistorySession(_ record: HistorySession) {
+    guard features.isOn(.sessions) else { return }
     if historyMode { toggleHistoryMode() }
     #if os(macOS) || os(Windows) || os(Linux)
     let session = addLocalTerminal()
@@ -2177,7 +2295,7 @@ final class AppModel {
   }
 
   func createActionFromCurrentSession() {
-    guard let session = selectedSession,
+    guard let session = openTerminal,
           let commands = sessionCommands[session.id],
           !commands.isEmpty
     else { return }
@@ -2185,8 +2303,31 @@ final class AppModel {
   }
 
   var canCreateActionFromCurrentSession: Bool {
-    guard let session = selectedSession else { return false }
+    guard let session = openTerminal else { return false }
     return sessionCommands[session.id]?.isEmpty == false
+  }
+
+  /// What Insert and Create Action work on: what is on screen. On iPhone the settings open over the sidebar, where
+  /// nothing is: the newest terminal then.
+  var openTerminal: TerminalSession? {
+    if let selectedSession { return selectedSession }
+    #if os(iOS) || os(Android)
+    return sessions.last { session in
+      switch kind(of: session) {
+      case .local, .ssh: isShown(session)
+      default: false
+      }
+    }
+    #else
+    return nil
+    #endif
+  }
+
+  /// Shows that terminal, with the sheet to insert text over it.
+  func insertIntoOpenTerminal() {
+    guard let terminal = openTerminal else { return }
+    if selectedSession == nil { selection = .session(terminal.id) }
+    showingCommandInsert = true
   }
 
   func flushForTermination() {
@@ -2222,10 +2363,7 @@ final class AppModel {
 
   private func registerCapture(for session: TerminalSession, archiveLocally: Bool) {
     sessionCommands[session.id] = []
-    // With History off nothing is captured for the archive.
-    if archiveLocally, features.isEnabled(.history) {
-      localHistoryDrafts[session.id] = LocalHistoryDraft(capture: TerminalHistoryCapture(seed: session.snapshot))
-    }
+    if archiveLocally { startHistoryDraft(of: session) }
 
     session.commandSubmittedHandler = { [weak self] text in
       guard let self else { return }
@@ -2239,6 +2377,20 @@ final class AppModel {
       guard archiveLocally else { return }
       self?.localHistoryDrafts[session.id]?.capture.capture(snapshot)
     }
+  }
+
+  /// Whether a session's commands go to the history when it ends.
+  private static func isArchived(_ kind: ConnectionKind) -> Bool {
+    switch kind {
+    case .local, .action: true
+    case .screen, .ssh, .web, .database: false
+    }
+  }
+
+  /// Captures a session for the history from now on; with History off, nothing.
+  private func startHistoryDraft(of session: TerminalSession) {
+    guard features.isOn(.history) else { return }
+    localHistoryDrafts[session.id] = LocalHistoryDraft(capture: TerminalHistoryCapture(seed: session.snapshot))
   }
 
   /// Action-session capture that archives to history on completion: seeds the
@@ -2256,7 +2408,7 @@ final class AppModel {
     guard let draft = localHistoryDrafts.removeValue(forKey: id),
           !draft.commands.isEmpty,
           // Turned off while the session ran: drop what was captured.
-          features.isEnabled(.history)
+          features.isOn(.history)
     else { return }
     history.archive(HistorySession(
       id: id,
@@ -2293,6 +2445,7 @@ final class AppModel {
   /// action launches. Everything starts in the same target environment; a
   /// dependency is never focused and never MRU-touched.
   func runAction(_ action: Action) {
+    guard features.isOn(.actions) else { return }
     actions.touch(action.id)
     guard let environment = currentActionEnvironment else { return }
     let order = dependencyStartupOrder(for: action)
@@ -2311,6 +2464,8 @@ final class AppModel {
     Task { @MainActor [weak self] in
       guard let self else { return }
       for level in 0...maxLevel {
+        // Turned off while its dependencies started.
+        guard self.features.isOn(.actions) else { return }
         for a in order where levelByID[a.id] == level {
           // Only the action the user actually triggered may retake focus.
           let isTopLevel = a.id == action.id
@@ -2423,7 +2578,7 @@ final class AppModel {
     // view — not the server terminal — is what the user looks at, so it takes
     // focus when the action runs. Only the user-triggered (top-level) action
     // opens a web view; dependencies just run their commands.
-    if isTopLevel, !spec.action.webAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+    if isTopLevel, features.isOn(.web), !spec.action.webAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
       let resolved = SmartAddress.resolve(spec.action.webAddress)
       // Persist the session so it appears in the sidebar (the sidebar renders
       // only *saved* web pages). Reuse an existing page for the same address +
@@ -2539,7 +2694,7 @@ final class AppModel {
     }
     // Smart Actions disabled → the directory listing + scan is background
     // work that must not run; publish nothing.
-    guard features.isEnabled(.smartActions) else {
+    guard features.isOn(.smartActions) else {
       smartActionSchemes = []
       openWithKinds = []
       return
@@ -2594,6 +2749,7 @@ final class AppModel {
   /// current run for that directory (stops it first); archives to history on
   /// completion via `actionSessionCompleted`.
   func runSmartAction(_ kind: ActionKind, scheme: ActionScheme, in directory: URL) {
+    guard features.isOn(.smartActions) else { return }
     // An Export needs notarization set up first: the sheet checks it and
     // runs the action again once a profile is saved.
     if kind.needsNotarization, notaryProfile == nil {
@@ -2616,7 +2772,8 @@ final class AppModel {
         focusWindow: false,
         keepAfterCompletion: false
       ),
-      config: nil
+      config: nil,
+      isSmart: true
     )
     // -lic sources ~/.zshrc (same reasoning as runAction): a bun or other
     // tool added to PATH in .zshrc must be visible for the smart action.
@@ -2750,7 +2907,7 @@ final class AppModel {
 
   /// Opens the authorized-keys panel for a target machine.
   func showAuthorizedKeys(for target: AuthorizedKeysManager.Target) {
-    guard features.isEnabled(.authorizedKeys) else { return }
+    guard features.isOn(.authorizedKeys) else { return }
     authorizedKeysTarget = target
     showingAuthorizedKeys = true
   }
@@ -2765,15 +2922,14 @@ final class AppModel {
   /// the app was in the background). The launch-time activation is skipped in
   /// ContentView.
   func refreshOnActivation() {
-    // Notes are gated behind their feature. SSH configs and device keys always
-    // refresh.
-    if features.isEnabled(.notes) { notes.refreshOnActivation() }
+    // Each behind its feature, but for the hosts: actions, pages and databases go through them too.
+    if features.isOn(.notes) { notes.refreshOnActivation() }
     connectionStore.refreshOnActivation()
-    if features.isEnabled(.authorizedKeys) { deviceKeys.refreshOnActivation() }
-    databaseStore.refreshOnActivation()
+    if features.isOn(.authorizedKeys) { deviceKeys.refreshOnActivation() }
+    if features.isOn(.database) { databaseStore.refreshOnActivation() }
     #if os(macOS)
     // Coming back from Login Items & Extensions after switching the agent on.
-    sessionAgent.refresh()
+    if features.isOn(.screen) { sessionAgent.refresh() }
     #endif
   }
 }

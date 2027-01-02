@@ -49,11 +49,13 @@ final class NotesStore {
   @ObservationIgnored private var observer: VaultChangeObserver?
   @ObservationIgnored var saveDelay: Duration = .seconds(2)
 
-  init(vault: Vault = .shared) {
+  /// `isOn`: whether the Notes feature is. While it's off the notes aren't read, here or when they change elsewhere;
+  /// `refreshOnActivation` reads them once it's back.
+  init(vault: Vault = .shared, isOn: @escaping @MainActor () -> Bool = { KitFeatures<FeatureID>.shared.isOn(.notes) }) {
     self.vault = vault
-    reload()
+    if isOn() { reload() }
     observer = VaultChangeObserver { [weak self] in
-      Task { @MainActor in self?.refreshOnActivation() }
+      Task { @MainActor in if isOn() { self?.refreshOnActivation() } }
     }
   }
 

@@ -8,6 +8,8 @@ import ShellIntegrations
 struct ActionSpec: Hashable {
   var action: Action
   var config: SSHConfig?
+  /// A smart action's run (the toolbar's Build), rather than one of Your actions.
+  var isSmart = false
 }
 
 /// What the app calls the computer it runs on: "This Mac", "This PC" on Windows, "This Computer" on Linux.

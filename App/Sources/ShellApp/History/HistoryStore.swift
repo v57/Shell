@@ -42,9 +42,18 @@ final class HistoryStore {
   /// The history file exists but couldn't be read (keychain locked, file
   /// damaged). Saving must not replace it with only this run's sessions.
   private var loadFailed = false
+  /// The file was looked at. With History off at launch it isn't, and nothing is written over it.
+  private var isLoaded = false
 
-  init(fileURL: URL? = nil) {
+  /// `loads`: whether the history is read now, or once it's asked for (`loadIfNeeded`).
+  init(fileURL: URL? = nil, loads: Bool = true) {
     self.fileURL = fileURL ?? Self.defaultFileURL()
+    if loads { loadIfNeeded() }
+  }
+
+  func loadIfNeeded() {
+    guard !isLoaded else { return }
+    isLoaded = true
     load()
   }
 
@@ -97,6 +106,7 @@ final class HistoryStore {
   }
 
   private func persist() {
+    guard isLoaded else { return }
     if loadFailed {
       // Merge in the history that failed to load, or leave the file alone
       // until it can be read.

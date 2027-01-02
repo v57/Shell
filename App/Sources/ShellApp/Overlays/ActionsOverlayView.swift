@@ -75,7 +75,7 @@ struct ActionsOverlayView: View {
   private var scope: some View {
     let terminals = model.sessions.filter { session in
       switch model.kind(of: session) {
-      case .local, .ssh, .screen: true
+      case .local, .ssh, .screen: model.isShown(session)
       default: false
       }
     }

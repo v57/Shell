@@ -157,7 +157,7 @@ struct TerminalLineRow<Content: View>: View, Equatable {
 public struct TerminalScreenView: View {
   @Bindable var session: TerminalSession
 
-  /// The text size when the app sets none (Settings › Appearance sets `terminalFontSize`).
+  /// The text size when the app sets none (Settings › Terminal sets `terminalFontSize`).
   public static let defaultFontSize: CGFloat = 14
 
   /// Every part of the view reads the same size so metrics and hit-testing agree.

@@ -4,13 +4,15 @@ import SwiftUI
 /// The first-launch "choose your features" welcome: hosts `FeatureSelectionView`
 /// with a header and a Continue button that records the selection so the welcome
 /// does not reappear. Present this as a sheet when
-/// `FeatureFlagsStore.needsFirstLaunchSelection` is true.
+/// `FirstLaunch.needsSelection` is true.
 struct FeatureWelcomeView: View {
   @Environment(\.kitDismiss) private var dismiss
-  private let store: FeatureFlagsStore
+  private let store: KitFeatures<FeatureID>
+  private let firstLaunch: FirstLaunch
 
-  init(store: FeatureFlagsStore? = nil) {
+  init(store: KitFeatures<FeatureID>? = nil, firstLaunch: FirstLaunch = FirstLaunch()) {
     self.store = store ?? .shared
+    self.firstLaunch = firstLaunch
   }
 
   var body: some View {
@@ -22,7 +24,7 @@ struct FeatureWelcomeView: View {
       FeatureSelectionView(store: store)
     } footer: {
       Button("Continue") {
-        store.markConfigured()
+        firstLaunch.markConfigured()
         dismiss()
       }
       .buttonStyle(.kitPrimary)

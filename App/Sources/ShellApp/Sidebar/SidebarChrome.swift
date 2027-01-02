@@ -87,10 +87,10 @@ struct SidebarChrome: ViewModifier {
   /// The sidebar's shared state (see `SidebarState`).
   let state: SidebarState
 
-  /// The feature-flag source of truth. Reads `.isEnabled(_:)` here so a
+  /// Which features are on. Reads `.isOn(_:)` here so a
   /// disabled feature's rows/sections vanish from the sidebar. Accessing it
   /// through `@Observable` re-renders the sidebar when a flag flips.
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   func body(content: Content) -> some View {
     @Bindable var model = model
@@ -113,7 +113,7 @@ struct SidebarChrome: ViewModifier {
       // The authorized-keys panel (key.2.on.ring in the Local/Remote
       // headers); opens for this Mac or the selected SSH connection.
       .kitSheet(isPresented: $model.showingAuthorizedKeys) {
-        if let target = model.authorizedKeysTarget, flags.isEnabled(.authorizedKeys) {
+        if let target = model.authorizedKeysTarget, flags.isOn(.authorizedKeys) {
           AuthorizedKeysView(target: target)
             .environment(model)
         }
@@ -146,8 +146,19 @@ struct SidebarChrome: ViewModifier {
       #endif
       .onAppear {
         if monitoringEnabled { state.statsMonitor.start() }
+        #if DEBUG && os(macOS)
+        FeatureDriver.statsMonitor = state.statsMonitor
+        #endif
       }
       .onDisappear { state.statsMonitor.stop() }
+      .onChange(of: monitoringEnabled) { _, isOn in
+        // Turned off: nothing is measured, and its graphs close.
+        if !isOn { state.showingStatsGraphs = false }
+        #if os(Windows) || os(Linux)
+        // (The Mac's observer above also follows the window.)
+        isOn ? state.statsMonitor.start() : state.statsMonitor.stop()
+        #endif
+      }
       // Stats graphs for the last minute, opened from the Local header.
       .kitSheet(isPresented: $state.showingStatsGraphs) {
         StatsGraphView(monitor: state.statsMonitor)
@@ -159,7 +170,7 @@ struct SidebarChrome: ViewModifier {
   /// Whether the Monitoring feature is on — gates the live stats monitor so
   /// it never samples when the feature is off.
   private var monitoringEnabled: Bool {
-    flags.isEnabled(.monitoring)
+    flags.isOn(.monitoring)
   }
   #endif
 }

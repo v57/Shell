@@ -10,11 +10,11 @@ struct WebSectionView: View {
 
   @KitStorage("sidebar.web.collapsed") private var collapsed = false
 
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   var body: some View {
     let pages = model.webSessions.all
-    if flags.isEnabled(.web), !pages.isEmpty {
+    if flags.isOn(.web), !pages.isEmpty {
       let shown = pages.filter { state.matches($0.sidebarTitle) }
       let open = pages.filter { model.liveWebSession(for: $0) != nil }.count
       KitSection("Web", systemImage: "globe", hue: .teal, isExpanded: .expanded(collapsed: $collapsed)) {

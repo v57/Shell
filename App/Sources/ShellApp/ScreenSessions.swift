@@ -1,3 +1,4 @@
+import ComponentKit
 import Foundation
 import ShellKit
 import ShellIntegrations
@@ -69,16 +70,16 @@ final class ScreenSessionsMonitor {
   @ObservationIgnored private nonisolated(unsafe) var claimedNames: Set<String> = []
   /// The feature-flag source of truth. Injected so tests can gate on a
   /// hermetic store; production uses the shared store.
-  private let features: FeatureFlagsStore
+  private let features: KitFeatures<FeatureID>
 
   /// `features == nil` falls back to the app-wide shared store.
-  init(features: FeatureFlagsStore? = nil) {
+  init(features: KitFeatures<FeatureID>? = nil) {
     self.features = features ?? .shared
   }
 
   /// The Screen feature must be enabled for any subprocess work.
   private var featureEnabled: Bool {
-    features.isEnabled(.screen)
+    features.isOn(.screen)
   }
 
   /// Starts the monitor: an immediate one-shot refresh, then nothing. The
@@ -108,7 +109,8 @@ final class ScreenSessionsMonitor {
         directories[info.id] = Self.workingDirectory(of: info)
       }
       DispatchQueue.main.async {
-        guard let self else { return }
+        // Turned off while it listed: nothing is published.
+        guard let self, self.featureEnabled else { return }
         if let message {
           self.errorMessage = message
         } else {
@@ -680,10 +682,10 @@ final class RemoteScreenSessionsScanner {
   @ObservationIgnored private var scanCount = 0
   /// The feature-flag source of truth. Injected so tests can gate on a
   /// hermetic store; production uses the shared store.
-  private let features: FeatureFlagsStore
+  private let features: KitFeatures<FeatureID>
 
   /// `features == nil` falls back to the app-wide shared store.
-  init(features: FeatureFlagsStore? = nil) {
+  init(features: KitFeatures<FeatureID>? = nil) {
     self.features = features ?? .shared
   }
 
@@ -700,7 +702,7 @@ final class RemoteScreenSessionsScanner {
   func scan(using model: AppModel) {
     // A scan dials the connected SSH transports — that is background work.
     // Never run it while the Screen feature is disabled.
-    guard features.isEnabled(.screen) else { return }
+    guard features.isOn(.screen) else { return }
     // One connection per host is enough.
     var hosts = Set<UUID>()
     let hostEntries: [(transport: SSHSession, origin: ScreenRemoteOrigin)] =
@@ -743,6 +745,12 @@ final class RemoteScreenSessionsScanner {
       guard scan == self.scanCount else { return }
       self.sessions = collected
     }
+  }
+
+  /// Forgets the list, and what a scan under way finds: the feature went off.
+  func stop() {
+    scanCount += 1
+    if !sessions.isEmpty { sessions = [] }
   }
 
   static var listCommands: [String] { [ScreenSessionsParser.tmuxListCommand, ScreenSessionsParser.screenListCommand, ScreenSessionsParser.sessionListCommand] }

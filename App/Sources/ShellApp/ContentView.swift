@@ -36,10 +36,10 @@ struct ContentView: View {
   /// install, when the feature-flags store has never been configured.
   @State private var showFirstLaunchWelcome = false
 
-  /// The feature-flag source of truth. Reads `.isEnabled(_:)` here so a
+  /// Which features are on. Reads `.isOn(_:)` here so a
   /// disabled feature's controls vanish from the UI. Accessing it through
   /// `@Observable` re-renders the toolbar when a flag flips.
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   /// Whether the window appears active (key window). Animations freeze while
@@ -50,11 +50,11 @@ struct ContentView: View {
   @State private var columnVisibility: NavigationSplitViewVisibility = ScreenshotDemo.isOn ? .all : .automatic
   @Environment(\.kitIdiom) private var idiom
 
-  /// Whether anything animates right now: the Animations feature, motion, AND
+  /// Whether anything animates right now: Sounds & Motion's switch (and Shell's own, from before it), motion, AND
   /// the window appearing active. Feeds the terminal (the sidebar's motion and
   /// the page change are the kit's own).
   private var animates: Bool {
-    flags.isEnabled(.animations) && !reduceMotion && appearsActive
+    flags.isOn(.animations) && KitInterface.shared.animates && !reduceMotion && appearsActive
   }
 
   /// The page the detail column shows, for the kit's page change: a session, a
@@ -126,7 +126,7 @@ struct ContentView: View {
     // Database's pages bring their own (the table's title, its filters,
     // modes and inspector), so the column's steps aside for them.
     .kitToolbar(pageTitle.title, isPresented: !showsDatabase, title: { pageTitle.view }, tools: { pageTools })
-    .kitPageChange(detailPage, isAnimated: flags.isEnabled(.animations))
+    .kitPageChange(detailPage, isAnimated: flags.isOn(.animations))
     // The kit's window ground under every page (and its empty state): the
     // split view's own is black on iPhone and iPad in dark mode.
     .background { Rectangle().fill(.kitWindow).ignoresSafeArea() }
@@ -242,7 +242,7 @@ struct ContentView: View {
       syncFileBrowser()
       // First-launch welcome: show the "choose your features" sheet once, when
       // the feature-flags store has never been configured.
-      if FeatureFlagsStore.shared.needsFirstLaunchSelection {
+      if FirstLaunch().needsSelection {
         showFirstLaunchWelcome = true
       }
       #if os(macOS)
@@ -255,7 +255,7 @@ struct ContentView: View {
       while (try? await Task.sleep(for: .seconds(1))) != nil {
         refreshLocalDirectory()
         // Keep the Files panel's directory in sync with the live session.
-        if flags.isEnabled(.files) { model.directoryBrowser.syncTick() }
+        if flags.isOn(.files) { model.directoryBrowser.syncTick() }
       }
     }
     // Kick the directory refresh the moment the selected session changes
@@ -266,7 +266,7 @@ struct ContentView: View {
       syncFileBrowser()
       actionShowsTerminal = false
     }
-    .onChange(of: flags.isEnabled(.files)) { _, _ in
+    .onChange(of: flags.isOn(.files)) { _, _ in
       syncFileBrowser()
     }
     .onChange(of: model.directoryBrowser.visible) { _, nowVisible in
@@ -441,7 +441,7 @@ struct ContentView: View {
 
   /// Whether the Files panel is shown over the terminal (the feature on and the panel open).
   private var filesCoverTerminal: Bool {
-    model.directoryBrowser.visible && flags.isEnabled(.files)
+    model.directoryBrowser.visible && flags.isOn(.files)
   }
 
   /// Whether the Files panel takes the keyboard from the terminal under it: on iPhone and iPad, where the terminal
@@ -581,14 +581,14 @@ struct ContentView: View {
       #endif
       #if os(iOS) || os(Android)
       // Actions: iPhone and iPad have no menu bar (⌘R) for the palette, which Settings alone showed.
-      if flags.isEnabled(.actions) {
+      if flags.isOn(.actions) {
         ToolGroup(iconOnly: true) {
           Button("Actions", systemImage: "bolt") { model.showingActions = true }
             .kitHelp("Actions", shortcut: "⌘R", systemImage: "bolt")
         }
       }
       #endif
-      if flags.isEnabled(.files) || hasOpenWith {
+      if flags.isOn(.files) || hasOpenWith {
         // Files, then the apps that open the directory, in one card.
         ToolbarSlot(priority: 0) {
           ToolGroup(iconOnly: true) {
@@ -623,10 +623,12 @@ struct ContentView: View {
         model.replayHistorySession(historySession)
       }
       .kitHelp("Replay Commands")
-      Button("Create Action", systemImage: "command") {
-        model.createAction(from: historySession)
+      if flags.isOn(.actions) {
+        Button("Create Action", systemImage: "command") {
+          model.createAction(from: historySession)
+        }
+        .kitHelp("Create Action")
       }
-      .kitHelp("Create Action")
     }
   }
 
@@ -767,7 +769,7 @@ struct ContentView: View {
   /// panel is part of the Files feature; the button hides while it is off.
   @ViewBuilder
   private func filesButton(inMenu: Bool) -> some View {
-    if flags.isEnabled(.files) {
+    if flags.isOn(.files) {
       Button(
         "Files & Terminal", systemImage: model.directoryBrowser.visible ? "terminal.fill" : "folder.fill"
       ) {
@@ -863,7 +865,7 @@ struct ContentView: View {
   private func syncFileBrowser() {
     // With Files off the browser holds no session, so nothing lists a
     // directory (remotely that's an SSH connection per command).
-    if flags.isEnabled(.files), let session = presentedSession {
+    if flags.isOn(.files), let session = presentedSession {
       model.directoryBrowser.setSession(session, kind: model.kind(of: session))
     } else {
       model.directoryBrowser.setSession(nil, kind: .local)

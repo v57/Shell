@@ -13,9 +13,9 @@ extension AppModel {
   /// The activity card's lines, what needs the reader first: folder syncs waiting for Apply, hosts whose link is
   /// down or being dialed, the running actions, then the open terminals. A tap selects what the line is about.
   var sidebarActivity: [SidebarActivity] {
-    let flags = FeatureFlagsStore.shared
+    let flags = KitFeatures<FeatureID>.shared
     var lines: [SidebarActivity] = []
-    let actions = flags.isEnabled(.actions) ? actionSessions : []
+    let actions = actionSessions
 
     // A folder sync stands still until Apply is pressed: one line each, the same words as its row in Running.
     for session in actions where session.isAwaitingApply {
@@ -30,7 +30,7 @@ extension AppModel {
 
     // A host shows only while one of its terminals isn't connected: failed (with the reason), dialing again after a
     // drop, or dialing for the first time. A shell the user ended is not a problem.
-    if flags.isEnabled(.ssh) {
+    if flags.isOn(.ssh) {
       for config in connections {
         let sessions = shellSessions(for: config)
         guard let session = sessions.first(where: { $0.linkProblem == .failed })
@@ -76,7 +76,7 @@ extension AppModel {
 
     // The terminals with a live shell (this computer's, persistent sessions, SSH), as one line. A tap goes to the
     // next one after the selected.
-    let terminals = sessions.filter { $0.connectionState == .connected && isTerminal($0) }
+    let terminals = sessions.filter { $0.connectionState == .connected && isTerminal($0) && isShown($0) }
     if !terminals.isEmpty {
       let ids = terminals.map(\.id)
       lines.append(
@@ -176,7 +176,7 @@ extension SidebarState {
   /// `selection` was just opened: a host (its row, or one of its terminals) or a note leads Recent.
   /// Nothing is noted while the Recent feature is off; the list stays as it was for when it's back on.
   func noteOpened(_ selection: AppModel.Selection, in model: AppModel) {
-    guard FeatureFlagsStore.shared.isEnabled(.recent) else { return }
+    guard KitFeatures<FeatureID>.shared.isOn(.recent) else { return }
     switch selection {
     case .ssh(let id):
       recents.note(RecentItem.host(id).key)
@@ -209,7 +209,7 @@ struct RecentSectionView: View {
 
   @KitStorage("sidebar.recent.collapsed") private var recentCollapsed = false
 
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   /// A recent that still exists and passes the filter, with what its row shows.
   private struct Entry: Identifiable {
@@ -219,16 +219,16 @@ struct RecentSectionView: View {
   }
 
   private var entries: [Entry] {
-    guard flags.isEnabled(.recent) else { return [] }
+    guard flags.isOn(.recent) else { return [] }
     return state.recents.ids.compactMap { key -> Entry? in
       guard let item = SidebarState.RecentItem(key: key) else { return nil }
       let title: String
       switch item {
       case .host(let id):
-        guard flags.isEnabled(.ssh), let config = model.connections.first(where: { $0.id == id }) else { return nil }
+        guard flags.isOn(.ssh), let config = model.connections.first(where: { $0.id == id }) else { return nil }
         title = config.displayName
       case .note(let id):
-        guard flags.isEnabled(.notes), model.notes.notes.contains(where: { $0.id == id }), !model.notes.isEmptyNote(id)
+        guard flags.isOn(.notes), model.notes.notes.contains(where: { $0.id == id }), !model.notes.isEmptyNote(id)
         else { return nil }
         title = model.notes.title(for: id)
       }

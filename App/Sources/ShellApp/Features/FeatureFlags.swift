@@ -1,163 +1,184 @@
+import ComponentKit
 import Foundation
-import Observation
+import SwiftUI
 
-/// The single registry of toggleable features in Shell.
-///
-/// A feature that is disabled is removed from BOTH the UI and from background
-/// activity, but disabling NEVER deletes that feature's persisted data —
-/// re-enabling restores the prior state. This enum enumerates every flag the
-/// app can turn on/off; `FeatureFlagsStore` is the sole persistence/read layer
-/// for it.
-enum FeatureID: String, CaseIterable, Identifiable {
-  /// Motion in the terminal and the pages: detail-page transitions, the
-  /// gliding terminal cursor and output typing out (the sidebar and the other
-  /// ComponentKit views follow the kit's own motion). First, so it leads the
-  /// features list. Also off while the system's Reduce Motion is on.
-  case animations
+/// The parts of Shell that can be turned off in its settings. Off, a part is gone from the interface (the sidebar, the
+/// toolbar, menus, shortcuts, the palette) and its background work is stopped; its data is kept (`AppModel`'s
+/// `featuresChanged` closes what was open). Only the raw value is stored, so a case may be renamed but its raw value
+/// never.
+enum FeatureID: String, KitFeatureID {
   /// The sidebar's Recent section: the hosts and notes opened last. Off, nothing opened is noted either.
   case recent
+  /// This computer's terminals. Off, the open ones are out of the list and go on running.
   case sessions
-  case screen
-  case ssh
-  case notes
-  case history
-  case actions
-  case smartActions
+  /// The live CPU, GPU and power draw in This Mac's header.
   case monitoring
-  case files
-  case authorizedKeys
-  /// Reserved for a future built-in web-session/browser feature.
+  /// The commands run in local terminals and actions.
+  case history
+  /// Persistent sessions (`session`, tmux, screen), here and on the connected hosts.
+  case screen
+  /// The saved hosts and the terminals on them. An action, a web page or a database that goes through a saved host
+  /// still does while this is off.
+  case ssh
   case web
-  /// Reserved for a future embedded database feature.
   case database
+  case notes
+  /// The toolbar's Run, Build and Test, and the apps that open the folder.
+  case smartActions
+  /// The Files panel.
+  case files
+  case actions
+  case authorizedKeys
+  /// Shell's own page, cursor and output animations. Not in the list of features any more: Sounds & Motion has the
+  /// switch for every v57 app. Who had turned it off keeps it off, and Settings › Terminal turns it on again.
+  case animations
 
-  var id: String { rawValue }
-
-  /// The features this platform has, in list order. iOS has no local
-  /// terminals (Sessions, Screen, History, Monitoring), Files panel or Smart
-  /// Actions, so their toggles would do nothing there.
-  static var available: [FeatureID] {
+  /// What is shown inside another part, or works on it, is off with it: the gauges and the history are in the terminals'
+  /// card, and smart actions read the folder of a local terminal. iPhone and iPad have no terminals of their own, and
+  /// reach a server's authorized keys from its row.
+  var needs: [FeatureID] {
+    switch self {
+    case .monitoring, .history, .smartActions: [.sessions]
     #if os(iOS) || os(Android)
-    allCases.filter { ![.sessions, .screen, .history, .smartActions, .monitoring, .files].contains($0) }
-    #else
-    allCases
+    case .authorizedKeys: [.ssh]
     #endif
-  }
-
-  /// Human-readable name, for surfacing a toggle in settings/UI.
-  var label: String {
-    switch self {
-    case .animations: return String(localized: "Animations")
-    case .recent: return String(localized: "Recent")
-    case .sessions: return String(localized: "Sessions")
-    case .screen: return String(localized: "Screen sessions")
-    case .ssh: return String(localized: "SSH")
-    case .notes: return String(localized: "Notes")
-    case .history: return String(localized: "History")
-    case .actions: return String(localized: "Actions")
-    case .smartActions: return String(localized: "Smart Actions")
-    case .monitoring: return String(localized: "Monitoring")
-    case .files: return String(localized: "Files")
-    case .authorizedKeys: return String(localized: "Authorized Keys")
-    case .web: return String(localized: "Web")
-    case .database: return String(localized: "Database")
+    default: []
     }
   }
 
-  /// A short, human-readable explanation of what the feature does, surfaceable
-  /// alongside `label` on a settings toggle row.
-  var description: String {
-    switch self {
-    case .animations: return String(localized: "Page, cursor and output animations")
-    case .recent: return String(localized: "Hosts and notes opened last, at the top of the sidebar")
-    case .sessions: return String(localized: "Local terminal sessions")
-    case .screen: return String(localized: "GNU screen / tmux persistent sessions")
-    case .ssh: return String(localized: "SSH connections and remote terminals")
-    case .notes: return String(localized: "Encrypted notes")
-    case .history: return String(localized: "Local command history")
-    case .actions: return String(localized: "Saved commands and actions")
-    case .smartActions: return String(localized: "Per-directory project actions")
-    case .monitoring: return String(localized: "Live CPU / GPU / wattage stats")
-    case .files: return String(localized: "Files panel and file browsing")
-    case .authorizedKeys: return String(localized: "SSH authorized keys")
-    case .web: return String(localized: "In-app web sessions")
-    case .database: return String(localized: "Database connections")
-    }
+  /// The features the settings and the first launch list, in the order of the window's picture. iPhone and iPad have
+  /// no local terminals or smart actions.
+  static var listed: [FeatureID] {
+    #if os(iOS) || os(Android)
+    [.recent, .ssh, .web, .database, .notes, .files, .actions, .authorizedKeys]
+    #else
+    allCases.filter { $0 != .animations }
+    #endif
   }
 }
 
-/// Persists which features are disabled, backed by `UserDefaults`.
-///
-/// Every feature defaults to ON; only a deliberate opt-out is ever stored. A
-/// `FeatureID` is written to the disabled set when turned off and removed when
-/// turned back on. This store never touches anything else — in particular it
-/// never deletes or mutates a feature's own persisted data (notes, sessions,
-/// history, ...), so disabling a feature and re-enabling it restores the exact
-/// prior state.
-///
-/// `@Observable` so UI observing the store re-evaluates `isEnabled` on every
-/// flip. It is maintained on the main actor to match the app target's
-/// `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`; background work should hop to
-/// the main actor to read feature state.
-@MainActor
-@Observable
-final class FeatureFlagsStore {
-  /// The shared instance used by UI and background work alike.
-  static let shared = FeatureFlagsStore()
+extension KitFeatures where ID == FeatureID {
+  /// Under the key Shell has always kept its list of turned-off features in. The screenshot demo has its own.
+  static let shared = KitFeatures(
+    offKey: FirstLaunch.key, defaults: ScreenshotDemo.isOn ? ScreenshotDemo.defaults : .standard)
+}
 
-  private static let disabledKey = "featureFlags.disabled"
-  private let defaults: UserDefaults
+/// Whether the features were ever chosen: the key of the turned-off ones is there, even when the list is empty. On a
+/// fresh install it isn't, and the main window asks (`FeatureWelcomeView`). The first switch writes the key too.
+struct FirstLaunch {
+  static let key = "featureFlags.disabled"
+  var defaults: UserDefaults = ScreenshotDemo.isOn ? ScreenshotDemo.defaults : .standard
 
-  /// Raw values of the features currently disabled. Stored (not derived) so
-  /// the `@Observable` machinery notifies on every flip.
-  private(set) var disabledRaw: Set<String> = []
+  var needsSelection: Bool { defaults.object(forKey: Self.key) == nil }
 
-  init(defaults: UserDefaults = .standard) {
-    self.defaults = defaults
-    reload()
-  }
-
-  /// The single public read point for feature state. True unless the feature
-  /// has been explicitly disabled.
-  func isEnabled(_ feature: FeatureID) -> Bool {
-    !disabledRaw.contains(feature.rawValue)
-  }
-
-  /// Turns a feature on/off. Only the flag changes — never the feature's data.
-  func setEnabled(_ enabled: Bool, for feature: FeatureID) {
-    var next = disabledRaw
-    if enabled {
-      next.remove(feature.rawValue)
-    } else {
-      next.insert(feature.rawValue)
-    }
-    guard next != disabledRaw else { return }
-    disabledRaw = next
-    persist()
-  }
-
-  /// True on a fresh install, until the user has made a first feature
-  /// selection (or dismissed the welcome once). "Unset" means the
-  /// disabled-set key has never been written to `UserDefaults` — distinct
-  /// from "all enabled", which still leaves the key unset until the first
-  /// selection is committed.
-  var needsFirstLaunchSelection: Bool {
-    defaults.object(forKey: Self.disabledKey) == nil
-  }
-
-  /// Records that the user has seen and passed the first-launch "choose your
-  /// features" welcome, so it does not reappear on every launch. Commits the
-  /// CURRENT selection (even when empty) just by writing the disabled-set key;
-  /// this never touches any feature's own persisted data.
+  /// The welcome was passed: what is chosen now stands.
   func markConfigured() {
-    defaults.set(disabledRaw.sorted(), forKey: Self.disabledKey)
+    if needsSelection { defaults.set([String](), forKey: Self.key) }
+  }
+}
+
+// MARK: - What they are called
+
+extension FeatureID {
+  var title: String {
+    switch self {
+    case .recent: String(localized: "Recent")
+    case .sessions: String(localized: "Sessions")
+    case .monitoring: String(localized: "Monitoring")
+    case .history: String(localized: "History")
+    case .screen: String(localized: "Persistent Sessions")
+    case .ssh: String(localized: "Remote")
+    case .web: String(localized: "Web")
+    case .database: String(localized: "Databases")
+    case .notes: String(localized: "Notes")
+    case .smartActions: String(localized: "Smart Actions")
+    case .files: String(localized: "Files")
+    case .actions: String(localized: "Actions")
+    case .authorizedKeys: String(localized: "Authorized Keys")
+    case .animations: String(localized: "Animations")
+    }
   }
 
-  private func reload() {
-    disabledRaw = Set(defaults.stringArray(forKey: Self.disabledKey) ?? [])
+  /// What it does, in the list of features.
+  @MainActor var help: String {
+    switch self {
+    case .recent: String(localized: "The servers and notes you opened last")
+    case .sessions: String(localized: "The terminals open on this \(KitDevice.nameInSentence), in a list")
+    case .monitoring: String(localized: "How busy this \(KitDevice.nameInSentence) is: CPU, GPU and power")
+    case .history: String(localized: "The commands you ran on this \(KitDevice.nameInSentence)")
+    case .screen: String(localized: "Terminals that go on after you close their window")
+    case .ssh: String(localized: "Open a terminal on your servers, over SSH")
+    case .web: String(localized: "Web pages, in tabs beside your terminals")
+    case .database: String(localized: "Look into your databases, beside the terminal")
+    case .notes: String(localized: "Encrypted notes, beside your terminals")
+    case .smartActions: String(localized: "Buttons that build, test or run the folder you’re in")
+    case .files: String(localized: "The files in the folder your terminal is in")
+    #if os(iOS) || os(Android)
+    case .actions: String(localized: "Commands you save once and run with a tap")
+    case .authorizedKeys: String(localized: "Whose keys may sign in to a server")
+    #else
+    case .actions: String(localized: "Commands you save once and run with a click")
+    case .authorizedKeys: String(localized: "Whose keys may sign in to your servers")
+    #endif
+    case .animations: String(localized: "Page, cursor and output animations")
+    }
   }
 
-  private func persist() {
-    defaults.set(disabledRaw.sorted(), forKey: Self.disabledKey)
+  /// What is gone and what is kept while it is off.
+  var offHelp: String {
+    switch self {
+    case .recent: String(localized: "The list is gone. What you open isn’t noted.")
+    case .sessions: String(localized: "The list and its tabs are gone. What runs in them goes on.")
+    case .monitoring: String(localized: "The gauges are gone. Nothing is measured.")
+    case .history: String(localized: "The list is gone. New commands aren’t kept.")
+    case .screen: String(localized: "They are out of the list. They keep running.")
+    case .ssh: String(localized: "The list is gone and its connections are closed. Your servers are kept.")
+    case .web: String(localized: "The list is gone. Your pages are kept.")
+    case .database: String(localized: "The list is gone. Your connections are kept.")
+    case .notes: String(localized: "The list is gone. Your notes are kept.")
+    case .smartActions: String(localized: "The buttons are gone. Commands still work.")
+    #if os(iOS) || os(Android)
+    case .files: String(localized: "The button and the panel are gone. Your files stay.")
+    #else
+    case .files: String(localized: "The list, ⇧⌘F and ⇧⌘U are gone. Your files stay.")
+    #endif
+    case .actions: String(localized: "The list is gone. Your actions are kept.")
+    case .authorizedKeys: String(localized: "The page is gone. Keys on servers stay.")
+    case .animations: String(localized: "Shell stands still.")
+    }
+  }
+
+  /// Its glyph and hue; the sidebar's where it has a section.
+  var systemImage: String {
+    switch self {
+    case .recent: "clock"
+    case .sessions: "terminal"
+    case .monitoring: "gauge.with.needle"
+    case .history: "clock.arrow.circlepath"
+    case .screen: "square.stack"
+    case .ssh: "server.rack"
+    case .web: "globe"
+    case .database: "cylinder.split.1x2"
+    case .notes: "doc.text"
+    case .smartActions: "wand.and.stars"
+    case .files: "folder"
+    case .actions: "bolt"
+    case .authorizedKeys: "person.badge.key"
+    case .animations: "sparkles"
+    }
+  }
+
+  var hue: Hue {
+    switch self {
+    case .recent, .sessions: .gray
+    case .monitoring: .green
+    case .history, .authorizedKeys: .brown
+    case .screen, .web: .teal
+    case .ssh, .files: .blue
+    case .database, .smartActions: .indigo
+    case .notes: .orange
+    case .actions: .purple
+    case .animations: .pink
+    }
   }
 }

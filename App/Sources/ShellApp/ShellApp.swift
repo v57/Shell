@@ -15,18 +15,9 @@ public struct ShellApp: App {
   @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
   #endif
 
-  #if os(macOS) || os(Windows) || os(Linux)
-  /// Updates for the Mac app from GitHub Releases (Shell.zip, built by
-  /// Scripts/release.sh): checked daily once the user turns on
-  /// automatic checks (never before), installed in place with a relaunch.
-  /// The iOS app updates through the App Store.
-  private let updater = AppUpdater(github: "v57/Shell", assetName: "Shell.zip")
-
-  #endif
-
   public init() {
     #if os(macOS) || os(Windows) || os(Linux)
-    updater.start()
+    AppUpdater.shell.start()
     #endif
     // SSH hosts, database connections and device keys sync with the other v57 apps and devices through the
     // vault; the screenshot demo has a store of its own and never syncs. A capture (.dev/screenshots.json) takes
@@ -64,10 +55,10 @@ public struct ShellApp: App {
       // Database's Data menu (Run, Query Editor, Review Changes, Inspector,
       // Undo Last Save), for the database the window shows; Shell keeps ⌘N,
       // ⌘T and ⌘R.
-      if FeatureFlagsStore.shared.isEnabled(.database) {
+      if KitFeatures<FeatureID>.shared.isOn(.database) {
         DatabaseCommands(includesFileItems: false)
       }
-      UpdaterCommands(updater: updater)
+      UpdaterCommands(updater: .shell)
     }
     #endif
     #if os(macOS)
@@ -109,6 +100,16 @@ public struct ShellApp: App {
     #endif
   }
 }
+
+#if os(macOS) || os(Windows) || os(Linux)
+extension AppUpdater {
+  /// Updates for the Mac app from GitHub Releases (Shell.zip, built by
+  /// Scripts/release.sh): checked daily once the user turns on
+  /// automatic checks (never before), installed in place with a relaunch.
+  /// The iOS app updates through the App Store.
+  static let shell = AppUpdater(github: "v57/Shell", assetName: "Shell.zip")
+}
+#endif
 
 /// The main window on one account (`VaultAccountScope`, ../Ideas/Accounts.md): the window keeps the account, and
 /// `AppModel.show(_:)` puts its hosts, database connections and notes in the model. Shell has one main window and
@@ -174,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   /// Routes files/directories opened into Shell — from Finder "Open With > Shell"
   /// or a drop on the Dock icon — to the right pane:
-  /// - a folder opens a new local terminal session running in it,
+  /// - a folder opens a new local terminal session running in it (nothing while Sessions is off),
   /// - a recognized text file opens the file-content pane (`OpenFilePane`),
   /// - anything else is dropped silently (`.ignored`).
   ///
@@ -266,11 +267,12 @@ struct ShellCommands: Commands {
   @Environment(\.dismissWindow) private var dismissWindow
   /// Feature-flag source of truth; a disabled feature's commands are dropped
   /// from the Shell menu so they aren't reachable by key equivalent either.
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   var body: some Commands {
     CommandMenu("Shell") {
-      Button(newTerminalLabel) {
+      if let newItemLabel {
+      Button(newItemLabel) {
         // ⌘N with a note focused creates a new note (same-section logic).
         if AppModel.shared.selectedNote != nil {
           AppModel.shared.newNote()
@@ -279,13 +281,14 @@ struct ShellCommands: Commands {
         }
       }
       .keyboardShortcut("n", modifiers: .command)
+      }
 
       // ⌘T opens a new terminal tab whose shell starts in the same
       // directory as the current session's cwd (falls back to a plain new
       // local terminal when there's no local cwd). Menu key equivalents
       // are processed before terminal keyDown, so it works while a
       // terminal has focus.
-      if flags.isEnabled(.sessions) {
+      if flags.isOn(.sessions) {
       Button("New Terminal in Same Directory") {
         AppModel.shared.openTerminalInSameDirectoryAsSelected()
       }
@@ -295,7 +298,7 @@ struct ShellCommands: Commands {
       // ⌘⇧N opens a new persistent session and auto-attaches a terminal
       // (screen/tmux). Menu key equivalents are processed before terminal
       // keyDown, so it works while a terminal has focus.
-      if flags.isEnabled(.screen) {
+      if flags.isOn(.screen) {
       Button("New Persistent Session") {
         AppModel.shared.createScreenSession()
       }
@@ -305,7 +308,7 @@ struct ShellCommands: Commands {
       // ⌘R toggles the actions overlay. Menu key equivalents are
       // processed before terminal keyDown, so it works while a terminal
       // has focus (same precedent as the ⌘W/⌘N rebind).
-      if flags.isEnabled(.actions) {
+      if flags.isOn(.actions) {
       Button("Actions…") {
         AppModel.shared.showingActions.toggle()
       }
@@ -337,7 +340,7 @@ struct ShellCommands: Commands {
       // dismissed and the item is selected in the main window). Disabled
       // when nothing detachable is selected. Menu key equivalents dispatch
       // before terminal keyDown, so it works while a terminal has focus.
-      Button("Detach Session/Note") {
+      Button(KitFeatures<FeatureID>.shared.isOn(.notes) ? "Detach Session/Note" : "Detach Session") {
         guard let target = AppModel.shared.selectedDetachable else { return }
         let id = target.itemID
         if AppModel.shared.isDetached(id) {
@@ -354,7 +357,7 @@ struct ShellCommands: Commands {
 
       Divider()
 
-      // ⌘⇧H opens Settings › Appearance. Menu key equivalents dispatch before
+      // ⌘⇧H opens Settings › Terminal, which has the appearance. Menu key equivalents dispatch before
       // terminal keyDown, so it works while a terminal has focus (and ⌘⇧H
       // doesn't collide with Hide/Hide Others, which are ⌘H/⌥⌘H). Appearance
       // is always enabled (no feature toggle) — the menu item is unconditional.
@@ -367,7 +370,7 @@ struct ShellCommands: Commands {
       // session (the Files panel only shows alongside a live session). Menu
       // key equivalents dispatch before terminal keyDown, so it works while a
       // terminal has focus.
-      if flags.isEnabled(.files) {
+      if flags.isOn(.files) {
       Button("Toggle Files Panel") {
         AppModel.shared.directoryBrowser.visible.toggle()
       }
@@ -395,7 +398,7 @@ struct ShellCommands: Commands {
       }
       .keyboardShortcut("w", modifiers: .command)
       
-      if flags.isEnabled(.ssh) {
+      if flags.isOn(.ssh) {
       Divider()
       
       Button("Copy SSH Public Key") {
@@ -419,15 +422,15 @@ struct ShellCommands: Commands {
   
   /// ⌘N creates a new session in the same section as the selected one:
   /// a local terminal, a duplicate connection, or a new persistent
-  /// session; a plain local terminal when nothing is selected.
-  private var newTerminalLabel: String {
+  /// session; a plain local terminal when nothing is selected. Nil (no
+  /// command) where that would be a local terminal and Sessions is off.
+  private var newItemLabel: String? {
     if AppModel.shared.selectedNote != nil { return String(localized: "New Note") }
-    guard let session = AppModel.shared.selectedSession else {
-      return String(localized: "New Local Terminal")
-    }
+    let localTerminal = flags.isOn(.sessions) ? String(localized: "New Local Terminal") : nil
+    guard let session = AppModel.shared.selectedSession else { return localTerminal }
     switch AppModel.shared.kind(of: session) {
     case .local, .action:
-      return String(localized: "New Local Terminal")
+      return localTerminal
     case .screen(let info):
       // Named, as ⌘⇧N's "New Persistent Session" is this computer's.
       if let host = info.remoteOrigin?.displayName { return String(localized: "New Persistent Session on \(host)") }

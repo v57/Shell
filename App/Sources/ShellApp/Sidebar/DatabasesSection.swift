@@ -25,12 +25,12 @@ struct DatabasesSectionView: View {
   @State private var showsMore = false
   @State private var showsOptions = false
 
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   private var isSearching: Bool { !state.searchText.trimmingCharacters(in: .whitespaces).isEmpty }
 
   var body: some View {
-    if flags.isEnabled(.database), showsSection {
+    if flags.isOn(.database), showsSection {
       let groups = DatabaseGroup.groups(of: model.databaseConnections, model: model, sort: sort)
         .filter { engineFilter.isEmpty || $0.primary.engine.rawValue == engineFilter }
         .filter { state.matches($0.primary.displayName) }

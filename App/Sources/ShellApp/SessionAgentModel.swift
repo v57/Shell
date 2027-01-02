@@ -31,7 +31,9 @@ final class SessionAgentModel {
 
   /// The agent for the `session` installed now, nil without one.
   nonisolated static var agent: SessionAgent? {
-    LocalPTYTransport.sessionExecutablePath().map { SessionAgent(executable: $0) }
+    // The screenshot demo shows a Mac without it, too.
+    if ScreenshotDemo.flag("--no-session-tool") { return nil }
+    return LocalPTYTransport.sessionExecutablePath().map { SessionAgent(executable: $0) }
   }
 
   var isAvailable: Bool { Self.agent != nil }

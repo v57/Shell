@@ -18,7 +18,11 @@ import VaultKit
 ///   --run <command>           typed into the first terminal
 ///   --note <name>             shows a demo note
 ///   --actions / --settings    opens that overlay
-///   --appearance              opens Settings › Appearance
+///   --appearance              opens Settings › Terminal
+///   --features-off <a,b>      those features (their raw values) are off; --first-launch asks for them, as a fresh
+///                             install does
+///   --no-session-tool         this Mac has no `session` tool, for Settings
+///   --feature-test <folder>   opens one of everything and turns each feature off and on (`FeatureDriver`)
 ///   --insert / --new-action  opens the Insert into Terminal or New Action sheet
 ///   --files                   shows the Files panel for the terminal
 ///   --edit-file <path>        opens a file of this Mac's (the simulator's) in the iPhone and iPad's file editor, as
@@ -80,6 +84,11 @@ enum ScreenshotDemo {
     let name = "dev.v57.sh.screenshot-demo"
     let defaults = UserDefaults(suiteName: name) ?? .standard
     defaults.removePersistentDomain(forName: name)
+    // Everything on, but for `--features-off history,notes`; `--first-launch` asks, as a fresh install does.
+    if !CommandLine.arguments.contains("--first-launch") {
+      let off = value("--features-off")?.split(separator: ",").map(String.init) ?? []
+      defaults.set(off, forKey: FirstLaunch.key)
+    }
     return defaults
   }()
 
@@ -313,6 +322,9 @@ enum ScreenshotDemo {
       // Database's pages, from its own arguments.
       LaunchOptions.arguments = arguments
       await DebugDriver.run(model.databaseWindow)
+      #if os(macOS)
+        await FeatureDriver.run(model)
+      #endif
     #endif
   }
 

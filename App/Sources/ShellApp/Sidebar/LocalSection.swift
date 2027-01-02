@@ -29,7 +29,7 @@ struct LocalSectionView: View {
   /// The screen session currently being renamed (keyed by full name).
   @State private var renamingScreenName: String?
 
-  private var flags: FeatureFlagsStore { .shared }
+  private var flags: KitFeatures<FeatureID> { .shared }
 
   /// Live CPU/GPU/wattage for the section header (the monitor itself is owned by
   /// the sidebar — see `SidebarState.statsMonitor`).
@@ -49,13 +49,13 @@ struct LocalSectionView: View {
   /// This section's card; the gate is the section's own.
   @ViewBuilder
   private var sectionContent: some View {
-    if flags.isEnabled(.sessions) || flags.isEnabled(.screen) || flags.isEnabled(.history) || flags.isEnabled(.web) || flags.isEnabled(.database) {
+    if flags.isOn(.sessions) || flags.isOn(.screen) || flags.isOn(.history) || flags.isOn(.web) || flags.isOn(.database) {
       KitSection(
         model.historyMode ? "Local History" : "\(thisComputerName)", systemImage: model.historyMode ? "clock" : "laptopcomputer",
         hue: model.historyMode ? .orange : .green, isExpanded: .expanded(collapsed: $localCollapsed)
       ) {
         if model.historyMode {
-          ForEach(flags.isEnabled(.history) ? model.history.sessions.filter { state.matches($0.title) } : []) { record in
+          ForEach(flags.isOn(.history) ? model.history.sessions.filter { state.matches($0.title) } : []) { record in
             SidebarRow(value: AppModel.Selection.history(record.id), record.title, systemImage: "clock") {
               Text(record.activityDate, style: .relative)
             }
@@ -80,7 +80,7 @@ struct LocalSectionView: View {
   /// The terminals and persistent sessions.
   @ViewBuilder
   private var rows: some View {
-    let sessions = flags.isEnabled(.sessions) ? localSessions : []
+    let sessions = flags.isOn(.sessions) ? localSessions : []
     let shown = sessions.filter { state.matches(model.displayName(for: $0)) }
     ReorderableSection(shown, move: { source, destination in
       let move = FilteredMove(source, destination, shown: shown, in: sessions)
@@ -95,7 +95,7 @@ struct LocalSectionView: View {
       )
       .kitContextMenu {
         Button("Rename…") { state.renamingSessionID = session.id }
-        if flags.isEnabled(.authorizedKeys) {
+        if flags.isOn(.authorizedKeys) {
           Button("Authorized Keys", systemImage: "key.2.on.ring.fill") {
             model.openLocalAuthorizedKeys()
           }
@@ -146,7 +146,7 @@ struct LocalSectionView: View {
   private var meta: some View {
     if model.historyMode {
       MetaLine(String(localized: "\(model.history.sessions.count) sessions"))
-    } else if flags.isEnabled(.monitoring) {
+    } else if flags.isOn(.monitoring) {
       LocalStatsLine(monitor: monitor, showGraphs: { [state] in state.showingStatsGraphs = true }) {
         sessionsLine
       }
@@ -165,7 +165,7 @@ struct LocalSectionView: View {
   /// and the + menu.
   @ViewBuilder
   private var accessory: some View {
-    if model.historyMode, flags.isEnabled(.history) {
+    if model.historyMode, flags.isOn(.history) {
       Button("Delete All History", systemImage: "trash", role: .destructive) {
         model.deleteAllHistory()
       }
@@ -174,7 +174,7 @@ struct LocalSectionView: View {
     }
     // Only meaningful when there is something to show; hidden while the list is
     // empty (the trash button still serves as the exit when viewing history).
-    if flags.isEnabled(.history), !model.history.sessions.isEmpty {
+    if flags.isOn(.history), !model.history.sessions.isEmpty {
       Button {
         model.toggleHistoryMode()
       } label: {
@@ -188,20 +188,20 @@ struct LocalSectionView: View {
       .kitHelp(model.historyMode ? "Show local terminals" : "Show local history")
       .transition(.blurReplace)
     }
-    if flags.isEnabled(.sessions) || flags.isEnabled(.web) || flags.isEnabled(.database) {
+    if flags.isOn(.sessions) || flags.isOn(.web) || flags.isOn(.database) {
       KitMenuButton("New", systemImage: "plus", style: .button) {
-        if flags.isEnabled(.sessions) {
+        if flags.isOn(.sessions) {
           Button("New Session", systemImage: "terminal") {
             model.newTerminal()
           }
         }
-        if flags.isEnabled(.web) {
+        if flags.isOn(.web) {
           Button("Web Session", systemImage: "globe") {
             model.openEmptyWebSession()
           }
           .kitMenuPreview("Opens a web page in a new session here.")
         }
-        if flags.isEnabled(.database) {
+        if flags.isOn(.database) {
           Button("Database", systemImage: "cylinder.split.1x2") {
             model.newDatabaseConnection()
           }
